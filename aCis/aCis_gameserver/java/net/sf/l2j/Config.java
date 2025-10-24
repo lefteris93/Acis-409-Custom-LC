@@ -39,6 +39,39 @@ public final class Config
 	private static final String PLAYERS_FILE = "./config/players.properties";
 	private static final String SERVER_FILE = "./config/server.properties";
 	private static final String SIEGE_FILE = "./config/siege.properties";
+	private static final String CUSTOM_FILE = "./config/custom.properties";
+	
+	// --------------------------------------------------
+	// AutoPot
+	// --------------------------------------------------
+	
+	public static boolean AUTOPOT_ENABLED;
+
+	public static boolean AUTOPOT_ALLOW_HP;
+	public static boolean AUTOPOT_ALLOW_CP;
+	public static boolean AUTOPOT_ALLOW_MP;
+
+	public static List<Integer> AUTOPOT_HP_ITEMS;
+	public static List<Integer> AUTOPOT_CP_ITEMS;
+	public static List<Integer> AUTOPOT_MP_ITEMS;
+
+	public static int AUTOPOT_MIN_CHECK_MS;
+	public static int AUTOPOT_COOLDOWN_HP_MS;
+	public static int AUTOPOT_COOLDOWN_CP_MS;
+	public static int AUTOPOT_COOLDOWN_MP_MS;
+
+	public static boolean AUTOPOT_BLOCK_IN_OLYMPIAD;
+	public static boolean AUTOPOT_BLOCK_IN_EVENTS;
+	public static boolean AUTOPOT_BLOCK_IN_DUEL;
+	public static boolean AUTOPOT_BLOCK_IN_PEACE;
+	public static boolean AUTOPOT_BLOCK_IN_SIEGE;
+	public static boolean AUTOPOT_BLOCK_IF_STORE_OR_CRAFT;
+
+	// --------------------------------------------------
+	// DEBUG
+	// --------------------------------------------------
+	
+	public static boolean DEBUG;
 	
 	// --------------------------------------------------
 	// Clans settings
@@ -537,6 +570,67 @@ public final class Config
 		
 		return result;
 	}
+
+	/**
+	 * Small helper: parse "1,2,3" (or comma/space/semicolon separated) into a list of ints.
+	 */
+	private static List<Integer> parseIntegerList(String csv)
+	{
+		List<Integer> out = new ArrayList<>();
+		if (csv == null || csv.isEmpty())
+			return out;
+
+		for (String s : csv.split("[,;\\s]+"))
+		{
+			s = s.trim();
+			if (s.isEmpty()) continue;
+			try { out.add(Integer.parseInt(s)); } catch (NumberFormatException ignored) {}
+		}
+		return out;
+	}
+
+	/**
+	 * Loads AutoPot settings from provided properties instance.
+	 */
+	private static final void loadAutopots()
+	{
+		final ExProperties custom = initProperties(CUSTOM_FILE);
+		
+
+		// --------------------------------------------------
+		// AutoPot
+		// --------------------------------------------------
+		
+		
+		AUTOPOT_ENABLED = custom.getProperty("AutoPotEnabled", true);
+
+		AUTOPOT_ALLOW_HP = custom.getProperty("AutoPotAllowHP", true);
+		AUTOPOT_ALLOW_CP = custom.getProperty("AutoPotAllowCP", true);
+		AUTOPOT_ALLOW_MP = custom.getProperty("AutoPotAllowMP", true);
+
+		AUTOPOT_HP_ITEMS = parseIntegerList(custom.getProperty("AutoPotHPItems", "1539,728"));
+		AUTOPOT_CP_ITEMS = parseIntegerList(custom.getProperty("AutoPotCPItems", "5592"));
+		AUTOPOT_MP_ITEMS = parseIntegerList(custom.getProperty("AutoPotMPItems", ""));
+
+		AUTOPOT_MIN_CHECK_MS = custom.getProperty("AutoPotMinCheckMs", 300);
+		AUTOPOT_COOLDOWN_HP_MS = custom.getProperty("AutoPotCooldownHP", 1200);
+		AUTOPOT_COOLDOWN_CP_MS = custom.getProperty("AutoPotCooldownCP", 1200);
+		AUTOPOT_COOLDOWN_MP_MS = custom.getProperty("AutoPotCooldownMP", 1500);
+
+		AUTOPOT_BLOCK_IN_OLYMPIAD = custom.getProperty("AutoPotBlockInOlympiad", true);
+		AUTOPOT_BLOCK_IN_EVENTS = custom.getProperty("AutoPotBlockInEvents", true);
+		AUTOPOT_BLOCK_IN_DUEL = custom.getProperty("AutoPotBlockInDuel", false);
+		AUTOPOT_BLOCK_IN_PEACE = custom.getProperty("AutoPotBlockInPeace", false);
+		AUTOPOT_BLOCK_IN_SIEGE = custom.getProperty("AutoPotBlockInSiege", false);
+		AUTOPOT_BLOCK_IF_STORE_OR_CRAFT = custom.getProperty("AutoPotBlockIfStoreOrCraft", true);
+
+		// --------------------------------------------------
+		// DEBUG
+		// --------------------------------------------------
+		
+		DEBUG = custom.getProperty("Debug", false);
+	
+	}
 	
 	/**
 	 * Loads clan and clan hall settings.
@@ -821,30 +915,11 @@ public final class Config
 		KARMA_PK_LIMIT = players.getProperty("MinimumPKRequiredToDrop", 5);
 		KARMA_NONDROPPABLE_PET_ITEMS = players.getProperty("ListOfPetItems", new int[]
 		{
-			2375,
-			3500,
-			3501,
-			3502,
-			4422,
-			4423,
-			4424,
-			4425,
-			6648,
-			6649,
-			6650
+			2375, 3500, 3501, 3502, 4422, 4423, 4424, 4425, 6648, 6649, 6650
 		});
 		KARMA_NONDROPPABLE_ITEMS = players.getProperty("ListOfNonDroppableItemsForPK", new int[]
 		{
-			1147,
-			425,
-			1146,
-			461,
-			10,
-			2368,
-			7,
-			6,
-			2370,
-			2369
+			1147, 425, 1146, 461, 10, 2368, 7, 6, 2370, 2369
 		});
 		
 		PVP_NORMAL_TIME = players.getProperty("PvPVsNormalTime", 40000);
@@ -936,7 +1011,6 @@ public final class Config
 		ALLOW_HERB_DROP = server.getProperty("AllowHerbDrop", true);
 		HERB_CLEANUP_ENABLED = server.getProperty("HerbCleanupEnabled", false);
 		HERB_CLEANUP_INTERVAL_MINUTES = server.getProperty("HerbCleanupIntervalMinutes", 10);
-
 		AUTO_LOOT_HERBS = server.getProperty("AutoLootHerbs", false);
 		AUTO_LOOT_RAID = server.getProperty("AutoLootRaid", false);
 		
@@ -974,14 +1048,17 @@ public final class Config
 		RATE_QUEST_REWARD_ADENA = server.getProperty("RateQuestRewardAdena", 1.);
 		RATE_KARMA_EXP_LOST = server.getProperty("RateKarmaExpLost", 1.);
 		RATE_SIEGE_GUARDS_PRICE = server.getProperty("RateSiegeGuardsPrice", 1.);
+		
 		PLAYER_DROP_LIMIT = server.getProperty("PlayerDropLimit", 3);
 		PLAYER_RATE_DROP = server.getProperty("PlayerRateDrop", 5);
 		PLAYER_RATE_DROP_ITEM = server.getProperty("PlayerRateDropItem", 70);
 		PLAYER_RATE_DROP_EQUIP = server.getProperty("PlayerRateDropEquip", 25);
 		PLAYER_RATE_DROP_EQUIP_WEAPON = server.getProperty("PlayerRateDropEquipWeapon", 5);
+		
 		PET_XP_RATE = server.getProperty("PetXpRate", 1.);
 		PET_FOOD_RATE = server.getProperty("PetFoodRate", 1);
 		SINEATER_XP_RATE = server.getProperty("SinEaterXpRate", 1.);
+		
 		KARMA_DROP_LIMIT = server.getProperty("KarmaDropLimit", 10);
 		KARMA_RATE_DROP = server.getProperty("KarmaRateDrop", 70);
 		KARMA_RATE_DROP_ITEM = server.getProperty("KarmaRateDropItem", 50);
@@ -995,9 +1072,9 @@ public final class Config
 		WEAR_PRICE = server.getProperty("WearPrice", 10);
 		ALLOW_LOTTERY = server.getProperty("AllowLottery", true);
 		ALLOW_WATER = server.getProperty("AllowWater", true);
-		ALLOW_MANOR = server.getProperty("AllowManor", true);
 		ALLOW_BOAT = server.getProperty("AllowBoat", true);
 		ALLOW_CURSED_WEAPONS = server.getProperty("AllowCursedWeapons", true);
+		ALLOW_MANOR = server.getProperty("AllowManor", true);
 		
 		ENABLE_FALLING_DAMAGE = server.getProperty("EnableFallingDamage", true);
 		
@@ -1029,6 +1106,8 @@ public final class Config
 		L2WALKER_PROTECTION = server.getProperty("L2WalkerProtection", false);
 		ZONE_TOWN = server.getProperty("ZoneTown", 0);
 		SERVER_NEWS = server.getProperty("ShowServerNews", false);
+
+				
 	}
 	
 	/**
@@ -1089,6 +1168,10 @@ public final class Config
 		
 		// server settings
 		loadServer();
+		
+		// custom settings
+		loadAutopots();
+
 	}
 	
 	public static final void loadLoginServer()

@@ -6,6 +6,9 @@ import net.sf.l2j.gameserver.model.actor.Player;
 import net.sf.l2j.gameserver.network.SystemMessageId;
 import net.sf.l2j.gameserver.network.serverpackets.ActionFailed;
 import net.sf.l2j.gameserver.taskmanager.AttackStanceTaskManager;
+import net.sf.l2j.gameserver.autopot.AutoPotService;
+import net.sf.l2j.Config;
+
 
 public final class Logout extends L2GameClientPacket
 {
@@ -21,6 +24,10 @@ public final class Logout extends L2GameClientPacket
 		final Player player = getClient().getPlayer();
 		if (player == null)
 			return;
+		
+		if (Config.AUTOPOT_ENABLED) {
+		    AutoPotService.getInstance().onPlayerLogout(getClient().getPlayer());
+		}
 		
 		if (player.getActiveEnchantItem() != null || player.isLocked())
 		{
@@ -51,5 +58,6 @@ public final class Logout extends L2GameClientPacket
 		
 		player.removeFromBossZone();
 		player.logout(true);
+		
 	}
 }

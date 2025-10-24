@@ -17,4 +17,8 @@ public class AutofarmConstants {
     public final static List<Integer> chanceSlots = Arrays.asList(4, 5);
     public final static List<Integer> selfSlots = Arrays.asList(6, 7, 8, 9);
     public final static List<Integer> lowLifeSlots = Arrays.asList(10, 11);
+    public static int  farmAnchorMaxRadius = 1200; // already referenced
+    public static int  leashSlack = 120;           // small tolerance beyond radius
+    public static int  anchorReturnIdleMs = 10000; // optional idle return
+
 }

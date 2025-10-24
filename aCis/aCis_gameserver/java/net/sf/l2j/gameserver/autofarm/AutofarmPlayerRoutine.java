@@ -9,6 +9,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Logger;
 
 import net.sf.l2j.Config;
 import net.sf.l2j.commons.math.MathUtil;
@@ -29,6 +32,8 @@ import net.sf.l2j.gameserver.model.actor.Creature;
 import net.sf.l2j.gameserver.model.actor.Player;
 import net.sf.l2j.gameserver.model.actor.instance.Monster;
 import net.sf.l2j.gameserver.model.actor.instance.Pet;
+import net.sf.l2j.gameserver.model.actor.instance.RaidBoss;
+import net.sf.l2j.gameserver.model.actor.instance.GrandBoss;
 import net.sf.l2j.gameserver.model.holder.IntIntHolder;
 import net.sf.l2j.gameserver.model.item.instance.ItemInstance;
 import net.sf.l2j.gameserver.network.SystemMessageId;
@@ -37,13 +42,40 @@ import net.sf.l2j.gameserver.network.serverpackets.ItemList;
 import net.sf.l2j.gameserver.network.serverpackets.PetItemList;
 import net.sf.l2j.gameserver.network.serverpackets.SystemMessage;
 import net.sf.l2j.gameserver.skills.L2Skill;
+import net.sf.l2j.gameserver.model.location.Location; 
 
+/**
+ * Autofarm routine with:
+ * - fixed-rate scheduler (start/stop),
+ * - stall & movement watchdogs,
+ * - PEACE/SIEGE gating,
+ * - fighter melee fallback,
+ * - anchor radius leash (from start point),
+ * - skip RaidBoss/GrandBoss targets everywhere,
+ * - **auto-stop on player death or offline**.
+ *
+ * Requires: AutofarmConstants & AutofarmSpellType.
+ * Add in AutofarmConstants: public static int farmAnchorMaxRadius = 1200; // example
+ */
 public class AutofarmPlayerRoutine {
+
+    /* -------------------- Scheduler / Watchdogs -------------------- */
+
+    private static final Logger LOG = Logger.getLogger("Autofarm");
+
+    private static final long TICK_MS = 300L;
+    private static final long STALL_TIMEOUT_MS = 10_000L;       // no combat action for this long => recover
+
+    private ScheduledFuture<?> _task;
+    private final AtomicBoolean _running = new AtomicBoolean(false);
+    private volatile long _lastCombatActionMs = System.currentTimeMillis();
+
+    /* -------------------- Existing fields (kept, tuned) -------------------- */
+
     private final Player player;
     private Creature committedTarget = null;
 
-    /* -------------------- Throttles & State -------------------- */
-
+    // Throttles & State
     private static final long MIN_CAST_INTERVAL_MS = 700L;      // global min between cast attempts
     private static final long FOLLOW_NUDGE_INTERVAL_MS = 250L;  // throttle follow calls
     private static final long BLACKLIST_MS = 8_000L;            // unreachable target blacklist duration
@@ -62,23 +94,176 @@ public class AutofarmPlayerRoutine {
 
     private long lastDeadSeenAt = 0L; // used to hold dead spoils for sweep
 
+    /* -------------------- Anchor (start point leash) -------------------- */
+
+    private boolean anchorSet = false;
+    private int anchorX, anchorY, anchorZ;
+    private int anchorR2 = 0; // radius squared cache
+    private long _lastAnchorMoveAt = 0L;
+    private Location anchorLoc;
+
     public AutofarmPlayerRoutine(Player player) {
         this.player = player;
     }
 
+    /* -------------------- Public control API -------------------- */
+
+    public boolean isEnabled() {
+        return _task != null && !_task.isCancelled();
+    }
+    
+    private void softReturnToAnchor() {
+        // throttle movement orders a bit
+        long now = System.currentTimeMillis();
+        if (now - _lastAnchorMoveAt < 500L) return;
+        _lastAnchorMoveAt = now;
+
+        // Clear combat and walk home
+        if (committedTarget != null) {
+            blacklistForAWhile(committedTarget);
+            committedTarget = null;
+            player.setTarget((WorldObject) null);
+        }
+        // Move to anchor center (use the move call your AI exposes)
+        player.getAI().tryToMoveTo(anchorLoc, null);
+    }
+
+    public void start() {
+        if (isEnabled()) return;
+
+        // Set anchor at start point
+        anchorX = player.getX();
+        anchorY = player.getY();
+        anchorZ = player.getZ();
+        anchorLoc = new Location(anchorX, anchorY, anchorZ);  // <-- build Location here
+
+        int r = Math.max(0, AutofarmConstants.farmAnchorMaxRadius);
+        anchorR2 = r * r;
+        anchorSet = (r > 0);
+
+        _lastCombatActionMs = System.currentTimeMillis();
+        _task = ThreadPool.scheduleAtFixedRate(() -> {
+            try {
+                onTick();
+            } catch (Throwable t) {
+                LOG.warning("[AF][" + player.getName() + "] tick crash: " + t);
+                t.printStackTrace();
+            }
+        }, 1000L, TICK_MS);
+        dbg("started. Anchor=(" + anchorX + "," + anchorY + ") R=" + r);
+    }
+
+    public void stop() {
+        if (_task != null) {
+            _task.cancel(false);
+            _task = null;
+        }
+        dbg("stopped.");
+    }
+
+    /* -------------------- Core loop -------------------- */
+
+    private void onTick() {
+        if (!_running.compareAndSet(false, true)) return; // avoid overlaps
+        try {
+            if (!sanityPass()) return;
+
+            // If player is outside the anchor, go back home; do nothing else this tick
+             if (anchorSet && !isWithinAnchor(player.getX(), player.getY(), player.getZ())) {
+                 softReturnToAnchor();
+                 return;
+            }
+
+            // STALL recovery
+            if (isStalled()) {
+                dbg("stalled -> recover: clear target, retarget, act");
+                committedTarget = null;
+                player.setTarget((WorldObject) null);
+                targetEligibleCreature();
+                attack();
+                return;
+            }
+
+            executeRoutine();
+        } finally {
+            _running.set(false);
+        }
+    }
+
+    /**
+     * NOTE: Now also **stops** autofarm when the player is dead or offline.
+     */
+    private boolean sanityPass() {
+        if (player == null) return false;
+
+        // Stop when offline
+        if (!player.isOnline()) {
+            dbg("player offline -> stopping.");
+            committedTarget = null;
+            player.setTarget((WorldObject) null);
+            anchorSet = false;
+            stop();
+            return false;
+        }
+
+        // Stop when dead (or alike dead)
+        if (player.isAlikeDead() || player.isDead()) {
+            dbg("player died -> stopping.");
+            committedTarget = null;
+            player.setTarget((WorldObject) null);
+            anchorSet = false;
+            stop();
+            return false;
+        }
+
+        if (player.isInObserverMode()) return false;
+        if (player.isInStoreMode()) return false;
+        return true;
+    }
+
+    private boolean isStalled() {
+        return (System.currentTimeMillis() - _lastCombatActionMs) > STALL_TIMEOUT_MS;
+    }
+
+    private void markCombatAction() {
+        _lastCombatActionMs = System.currentTimeMillis();
+    }
+
+    /* -------------------- Your routine (kept & hardened) -------------------- */
+
     public void executeRoutine() {
-        // Try to sweep ASAP if last target died and was spoiled by me
+        // If current target left anchor, drop it
+        if (anchorSet && committedTarget instanceof Monster) {
+            if (!isWithinAnchor(committedTarget.getX(), committedTarget.getY(), committedTarget.getZ())) {
+                dbg("target out of anchor -> drop");
+                blacklistForAWhile(committedTarget);
+                committedTarget = null;
+                player.setTarget((WorldObject) null);
+            }
+        }
+
+        // Sweep if needed (before retargeting)
         checkSpoil();
 
-        // Retarget only when appropriate (sweep handled inside)
+        // Retarget (will hold briefly if sweeping)
         targetEligibleCreature();
+        
+        if (anchorSet && committedTarget == null
+        		     && (System.currentTimeMillis() - _lastCombatActionMs) > AutofarmConstants.anchorReturnIdleMs) {
+        		     softReturnToAnchor();
+        		 }
 
+        // Consumables
         checkManaPots();
         checkHealthPots();
+
+        // Combat
         attack();
+
+        // Sweep again if target just died
         checkSpoil();
 
-        // Always approach if we have a target but we’re out of range or can’t see it.
+        // Approach if needed
         approachIfNeeded();
 
         // Anti-stuck watch
@@ -87,11 +272,13 @@ public class AutofarmPlayerRoutine {
 
     /* -------------------- CASTING HELPERS -------------------- */
 
+    @SuppressWarnings("unused")
     private boolean tryCast(Player player, L2Skill skill, Creature target) {
         Creature realTarget = (target != null) ? target : player;
         if (!player.getCast().canAttemptCast(realTarget, skill)) return false;
         if (!player.getCast().canCast(realTarget, skill, false, 0)) return false;
         player.getCast().doCast(skill, realTarget, null);
+        markCombatAction();
         return true;
     }
 
@@ -139,6 +326,11 @@ public class AutofarmPlayerRoutine {
 
     private void approachIfNeeded() {
         if (committedTarget == null || committedTarget.isDead()) return;
+
+        // Do not chase beyond anchor
+        if (anchorSet && !isWithinAnchor(committedTarget.getX(), committedTarget.getY(), committedTarget.getZ()))
+            return;
+
         final int desired = getDesiredCombatRange();
         final boolean hasLOS = GeoEngine.getInstance().canSeeTarget(player, committedTarget);
         final boolean inRange = MathUtil.checkIfInRange(desired, player, committedTarget, true);
@@ -152,13 +344,9 @@ public class AutofarmPlayerRoutine {
         }
 
         final long now = System.currentTimeMillis();
-        // Sample movement every ~0.5s to avoid overreacting.
-        if (now - lastMoveCheckAt < 500L) {
-            return;
-        }
+        if (now - lastMoveCheckAt < 500L) return; // sample ~0.5s
         lastMoveCheckAt = now;
 
-        // Measure displacement since last check.
         final int dx = Math.abs(player.getX() - lastX);
         final int dy = Math.abs(player.getY() - lastY);
         final int dz = Math.abs(player.getZ() - lastZ);
@@ -166,38 +354,39 @@ public class AutofarmPlayerRoutine {
         lastY = player.getY();
         lastZ = player.getZ();
 
-        // Only consider "stuck" when we actually need to approach (no LOS or out of desired range).
+        // If chasing target out of anchor, drop and retarget
+        if (anchorSet && committedTarget != null
+                && !isWithinAnchor(committedTarget.getX(), committedTarget.getY(), committedTarget.getZ())) {
+            dbg("movement watchdog: target beyond anchor -> drop");
+            blacklistForAWhile(committedTarget);
+            committedTarget = null;
+            player.setTarget((WorldObject) null);
+            stuckTicks = 0;
+            return;
+        }
+
         final int desired = getDesiredCombatRange();
         final boolean needLOS = !GeoEngine.getInstance().canSeeTarget(player, committedTarget);
         final boolean needRange = !MathUtil.checkIfInRange(desired, player, committedTarget, true);
         final boolean needApproach = (needLOS || needRange);
 
-        if (!needApproach) {
-            // We're fine (already in LOS & range) → reset stuck counter.
-            stuckTicks = 0;
-            return;
-        }
+        if (!needApproach) { stuckTicks = 0; return; }
 
-        // Not moving enough? Count a "stuck" tick.
         if (dx + dy + dz < STUCK_MOVE_DELTA) {
             if (++stuckTicks >= STUCK_TICKS_THRESHOLD) {
-                // Nudge #1: re-issue follow now.
+                // Nudge follow/path resolve
                 followThrottled(committedTarget, true);
-
-                // Nudge #2: re-issue follow shortly, to force a fresh path recalculation.
                 ThreadPool.schedule(() -> {
                     if (committedTarget != null && !committedTarget.isDead()) {
                         player.getAI().tryToFollow(committedTarget, true);
                     }
                 }, 150L);
-
-                // Nudge #3: attack intention often reorients/faces the target and may refresh approach logic.
+                // Nudge attack intention
                 player.getAI().tryToAttack(committedTarget);
-
-                // Reset counter after nudges.
+                markCombatAction();
                 stuckTicks = 0;
 
-                // If geodata says it's unreachable, blacklist and clear target to avoid idling forever.
+                // Hard blacklist if geodata says unreachable
                 if (committedTarget != null && !GeoEngine.getInstance().canMoveToTarget(
                         player.getX(), player.getY(), player.getZ(),
                         committedTarget.getX(), committedTarget.getY(), committedTarget.getZ())) {
@@ -208,7 +397,6 @@ public class AutofarmPlayerRoutine {
                 }
             }
         } else {
-            // We have progressed → reset counter.
             stuckTicks = 0;
         }
     }
@@ -220,19 +408,39 @@ public class AutofarmPlayerRoutine {
         final IItemHandler handler = ItemHandler.getInstance().getHandler(item.getEtcItem());
         if (handler != null) {
             handler.useItem(player, item, false);
-        } else {
-            // Debug hook to diagnose items without handlers
-            // player.sendMessage("[Autofarm] No handler for itemId=" + item.getItemId());
         }
     }
 
     /* -------------------- COMBAT ORCHESTRATION -------------------- */
+
+    private boolean canAttackHere() {
+        if (player.isInsideZone(ZoneId.PEACE)) return false;
+        if (player.isInsideZone(ZoneId.SIEGE)) return false;
+        return true;
+    }
 
     private void attack() {
         final boolean isMage = player.isMageClass();
 
         // Pre-follow: approach the committed target if too far or no LOS.
         if (committedTarget != null) {
+            // If target is a raid/grand boss, drop it
+            if (committedTarget instanceof Monster && isForbiddenBoss((Monster) committedTarget)) {
+                dbg("raid/grand boss -> drop");
+                blacklistForAWhile(committedTarget);
+                committedTarget = null;
+                player.setTarget((WorldObject) null);
+                return;
+            }
+
+            // Do not follow out of anchor
+            if (anchorSet && !isWithinAnchor(committedTarget.getX(), committedTarget.getY(), committedTarget.getZ())) {
+                blacklistForAWhile(committedTarget);
+                committedTarget = null;
+                player.setTarget((WorldObject) null);
+                return;
+            }
+
             final int desired = getDesiredCombatRange();
             final boolean hasLOS = GeoEngine.getInstance().canSeeTarget(player, committedTarget);
             final boolean inRange = MathUtil.checkIfInRange(desired, player, committedTarget, true);
@@ -241,7 +449,7 @@ public class AutofarmPlayerRoutine {
             }
         }
 
-        // Try to cast something first
+        // Try to cast something first (includes zone/anchor/boss gating in selection)
         boolean didCast = useAppropriateSpell();
 
         if (isMage) {
@@ -252,29 +460,29 @@ public class AutofarmPlayerRoutine {
                 final boolean inRange = MathUtil.checkIfInRange(desired, player, committedTarget, true);
                 if (!hasLOS || !inRange) {
                     player.getAI().tryToAttack(committedTarget);
+                    markCombatAction();
                 }
             }
             return;
         }
 
-        // FIGHTER: only physical attack if no spell was issued this tick
+        // FIGHTER: unconditional melee fallback if no spell this tick.
         if (!didCast) {
-            if (shotcutsContainAttack()) {
-                physicalAttack();
-            }
+            physicalAttack();
         }
     }
 
-
     /**
      * Tries to select & cast a spell in priority order.
-     * @return true if we issued a cast (or scheduled one), false otherwise.
+     * Returns true if a cast was issued.
      */
     private boolean useAppropriateSpell() {
         final double hpPct = getHpPercentage();
         final double lowLifeThreshold = AutofarmConstants.lowLifePercentageThreshold;
 
-        // 1) Low-life (self) first so it isn’t starved by Chance/Attack
+        final boolean offensiveAllowed = canAttackHere();
+
+        // 1) Low-life self cast (always allowed)
         if (hpPct <= lowLifeThreshold) {
             L2Skill lowLifeSkill = nextAvailableSkill(getLowLifeSpells(), AutofarmSpellType.LowLife);
             if (lowLifeSkill != null) {
@@ -283,56 +491,60 @@ public class AutofarmPlayerRoutine {
             }
         }
 
-        // 2) Chance (debuffs/spoil) — keeps trying until applied; never on self
-        L2Skill chanceSkill = nextAvailableSkill(getChanceSpells(), AutofarmSpellType.Chance);
-        if (chanceSkill != null) {
-            useMagicSkill(chanceSkill, false);
-            return true;  // IMPORTANT: for fighters, skip physical this tick
+        // 2) Chance (debuff/spoil) — only if offensive allowed
+        if (offensiveAllowed) {
+            L2Skill chanceSkill = nextAvailableSkill(getChanceSpells(), AutofarmSpellType.Chance);
+            if (chanceSkill != null) {
+                useMagicSkill(chanceSkill, false);
+                return true;
+            }
         }
 
-        // 3) Self buffs/toggles (only if missing)
+        // 3) Self buffs/toggles (always allowed)
         L2Skill selfSkills = nextAvailableSkill(getSelfSpells(), AutofarmSpellType.Self);
         if (selfSkills != null) {
             useMagicSkill(selfSkills, true);
             return true;
         }
 
-        // 4) Offensive attacks
-        L2Skill attackSkill = nextAvailableSkill(getAttackSpells(), AutofarmSpellType.Attack);
-        if (attackSkill != null) {
-            useMagicSkill(attackSkill, false);
-            return true;  // IMPORTANT: for fighters, skip physical this tick
+        // 4) Offensive attacks (only if offensive allowed)
+        if (offensiveAllowed) {
+            L2Skill attackSkill = nextAvailableSkill(getAttackSpells(), AutofarmSpellType.Attack);
+            if (attackSkill != null) {
+                useMagicSkill(attackSkill, false);
+                return true;
+            }
         }
 
         return false;
     }
 
-
-    /**
-     * Select a skill to cast.
-     * - For enemy-targeted skills (Chance/Attack), we DO NOT gate by canCastNow or range/LOS;
-     *   we return the skill and let AI path + cast.
-     * - LowLife/Self (self casts) still use canCastNow(player, skill, player).
-     * - Also apply per-skill cooldown throttle.
-     */
-    
     private long lastFollowAttempt = 0L;
 
     private boolean ensureInRangeFor(L2Skill skill, Creature target) {
-        if (target == null)
+        if (target == null) return false;
+
+        // Block offensive cast if either side is in PEACE
+        if ((player.isInsideZone(ZoneId.PEACE) || target.isInsideZone(ZoneId.PEACE))
+                && skillTargetsEnemy(skill)) {
             return false;
+        }
+
+        // Do not pursue or cast on a target outside the anchor
+        if (anchorSet && !isWithinAnchor(target.getX(), target.getY(), target.getZ())
+                && skillTargetsEnemy(skill)) {
+            return false;
+        }
 
         final int range = skill.getCastRange();
-        if (range <= 0)
-            return true; // self/no-range
+        if (range <= 0) return true; // self/no-range
 
         boolean hasLOS = GeoEngine.getInstance().canSeeTarget(player, target);
         boolean inRange = MathUtil.checkIfInRange(range, player, target, true);
 
-        if (hasLOS && inRange)
-            return true;
+        if (hasLOS && inRange) return true;
 
-        // Throttle follow attempts to once per second to avoid “ticking”
+        // Throttle follow attempts
         if (System.currentTimeMillis() - lastFollowAttempt > 1000L) {
             player.getAI().tryToFollow(target, true);
             lastFollowAttempt = System.currentTimeMillis();
@@ -340,8 +552,12 @@ public class AutofarmPlayerRoutine {
         return false;
     }
 
-    
- // Track last spoil cast attempt to avoid over-spamming
+    private boolean skillTargetsEnemy(L2Skill skill) {
+        // Heuristic: non-self, non-heal, ranged skills considered offensive
+        return skill.getCastRange() > 0 && !skill.isToggle() && !isHealSkill(skill);
+    }
+
+    // Track last spoil cast attempt to avoid over-spamming
     private long lastSpoilAttemptTime = 0L;
 
     public L2Skill nextAvailableSkill(List<Integer> skillIds, AutofarmSpellType spellType) {
@@ -351,59 +567,52 @@ public class AutofarmPlayerRoutine {
 
         for (Integer skillId : skillIds) {
             final L2Skill skill = player.getSkill(skillId);
-            if (skill == null)
-                continue;
+            if (skill == null) continue;
 
             switch (spellType) {
                 case Chance: {
-                    if (mTarget == null || mTarget.isDead())
-                        continue;
+                    if (mTarget == null || mTarget.isDead()) continue;
 
-                    // Avoid spamming Spoil attempts too often
+                    // Skip raids always
+                    if (isForbiddenBoss(mTarget)) continue;
+
+                    // Anchor gate: only cast on targets inside anchor
+                    if (anchorSet && !isWithinAnchor(mTarget.getX(), mTarget.getY(), mTarget.getZ())) continue;
+
+                    // Offensive gating by zone
+                    if (player.isInsideZone(ZoneId.PEACE) || mTarget.isInsideZone(ZoneId.PEACE)) continue;
+
+                    // Spoil special handling
                     if (isSpoil(skillId)) {
-                        if (monsterIsAlreadySpoiled())
-                            continue;
-
-                        if (System.currentTimeMillis() - lastSpoilAttemptTime < 5000L)
-                            continue; // wait 5 s between Spoil tries
-
-                        if (!ensureInRangeFor(skill, mTarget))
-                            continue;
-                        if (!canCastNow(player, skill, mTarget))
-                            continue;
+                        if (monsterIsAlreadySpoiled()) continue;
+                        if (System.currentTimeMillis() - lastSpoilAttemptTime < 5000L) continue;
+                        if (!ensureInRangeFor(skill, mTarget)) continue;
+                        if (!canCastNow(player, skill, mTarget)) continue;
 
                         lastSpoilAttemptTime = System.currentTimeMillis();
                         return skill;
                     }
 
-                    // Generic debuff (non-spoil)
+                    // Generic debuff
                     if (mTarget.getFirstEffect(skillId) == null) {
-                        if (!ensureInRangeFor(skill, mTarget))
-                            continue;
-                        if (!canCastNow(player, skill, mTarget))
-                            continue;
+                        if (!ensureInRangeFor(skill, mTarget)) continue;
+                        if (!canCastNow(player, skill, mTarget)) continue;
                         return skill;
                     }
                     continue;
                 }
 
                 case LowLife: {
-                    if (hpPct > lowLifeThreshold)
-                        continue;
-
-                    if (!canCastNow(player, skill, player))
-                        continue;
-
+                    if (hpPct > lowLifeThreshold) continue;
+                    if (!canCastNow(player, skill, player)) continue;
                     return skill;
                 }
 
                 case Self: {
-                    if (!canCastNow(player, skill, player))
-                        continue;
+                    if (!canCastNow(player, skill, player)) continue;
 
                     if (skill.isToggle()) {
-                        if (player.getFirstEffect(skillId) == null)
-                            return skill;
+                        if (player.getFirstEffect(skillId) == null) return skill;
                     } else if (player.getFirstEffect(skillId) == null) {
                         return skill;
                     }
@@ -411,13 +620,19 @@ public class AutofarmPlayerRoutine {
                 }
 
                 case Attack: {
-                    if (mTarget == null || mTarget.isDead())
-                        continue;
+                    if (mTarget == null || mTarget.isDead()) continue;
 
-                    if (!ensureInRangeFor(skill, mTarget))
-                        continue;
-                    if (!canCastNow(player, skill, mTarget))
-                        continue;
+                    // Skip raids always
+                    if (isForbiddenBoss(mTarget)) continue;
+
+                    // Anchor gate
+                    if (anchorSet && !isWithinAnchor(mTarget.getX(), mTarget.getY(), mTarget.getZ())) continue;
+
+                    // Offensive gating by zone
+                    if (player.isInsideZone(ZoneId.PEACE) || mTarget.isInsideZone(ZoneId.PEACE)) continue;
+
+                    if (!ensureInRangeFor(skill, mTarget)) continue;
+                    if (!canCastNow(player, skill, mTarget)) continue;
 
                     return skill;
                 }
@@ -425,7 +640,6 @@ public class AutofarmPlayerRoutine {
         }
         return null;
     }
-
 
     /* Gate heals by HP% */
     private boolean isHealSkill(L2Skill skill) {
@@ -435,7 +649,7 @@ public class AutofarmPlayerRoutine {
             || t == SkillType.HEAL_STATIC
             || t == SkillType.BALANCE_LIFE
             || t == SkillType.HOT
-            || t == SkillType.COMBATPOINTHEAL; // aCis 409 has CP heal; no CP% heal
+            || t == SkillType.COMBATPOINTHEAL; // aCis 409 has CP heal
     }
 
     /* -------------------- POTS & SPOIL -------------------- */
@@ -468,11 +682,10 @@ public class AutofarmPlayerRoutine {
                 if (sweeper != null) {
                     // Cast sweep (AI will handle distance if any)
                     useMagicSkill(sweeper, false);
-                    // Don't clear target here; let the cast happen. targetEligibleCreature() will respect this and return early.
-                    return;
+                    return; // let cast happen; targeting respects this hold
                 }
             }
-            // If not actual spoiler or no sweeper skill, allow retargeting (handled in targetEligibleCreature)
+            // If not actual spoiler or no sweeper skill, allow retargeting
         } else {
             lastDeadSeenAt = 0L;
         }
@@ -506,11 +719,11 @@ public class AutofarmPlayerRoutine {
         return getSpellsInSlots(AutofarmConstants.attackSlots);
     }
 
-    private List<Integer> getSpellsInSlots(List<Integer> attackSlots) {
+    private List<Integer> getSpellsInSlots(List<Integer> slots) {
         return Arrays.stream(player.getShortcutList().getShortcuts())
                 .filter(shortcut -> shortcut.getPage() == AutofarmConstants.shortcutsPageIndex
                         && shortcut.getType() == ShortcutType.SKILL
-                        && attackSlots.contains(shortcut.getSlot()))
+                        && slots.contains(shortcut.getSlot()))
                 .map(Shortcut::getId)
                 .collect(Collectors.toList());
     }
@@ -550,6 +763,7 @@ public class AutofarmPlayerRoutine {
             player.setTarget(player);
             player.getAI().tryToCast(player, skill);
             markUsed(skill, 150L);
+            markCombatAction();
 
             if (restoreTo != null) player.setTarget(restoreTo);
             ThreadPool.schedule(() -> {
@@ -564,6 +778,12 @@ public class AutofarmPlayerRoutine {
         }
 
         if (committedTarget != null) {
+            // Anchor/boss/zone safety
+            if ((committedTarget instanceof Monster && isForbiddenBoss((Monster) committedTarget))
+                || (anchorSet && !isWithinAnchor(committedTarget.getX(), committedTarget.getY(), committedTarget.getZ()))) {
+                return;
+            }
+
             player.setTarget(committedTarget);
 
             final int range = skill.getCastRange();
@@ -577,14 +797,17 @@ public class AutofarmPlayerRoutine {
                 nextCastAllowedAt = now + delay;
 
                 ThreadPool.schedule(() -> {
-                    if (committedTarget != null && !committedTarget.isDead()) {
+                    if (committedTarget != null && !committedTarget.isDead()
+                        && (!anchorSet || isWithinAnchor(committedTarget.getX(), committedTarget.getY(), committedTarget.getZ()))) {
                         player.getAI().tryToCast(committedTarget, skill);
                         markUsed(skill, 150L);
+                        markCombatAction();
                     }
                 }, delay);
             } else {
                 player.getAI().tryToCast(committedTarget, skill);
                 markUsed(skill, 150L);
+                markCombatAction();
             }
         }
     }
@@ -617,25 +840,49 @@ public class AutofarmPlayerRoutine {
     /* -------------------- MELEE -------------------- */
 
     private void physicalAttack() {
-        if (!(player.getTarget() instanceof Monster)) return;
+        if (!(player.getTarget() instanceof Monster)) {
+            if (committedTarget instanceof Monster) player.setTarget(committedTarget);
+            if (!(player.getTarget() instanceof Monster)) return;
+        }
 
         final Monster target = (Monster) player.getTarget();
 
-        if (!target.isDead() && !player.isInsideZone(ZoneId.PEACE) && !target.isInsideZone(ZoneId.PEACE)) {
+        // No raids
+        if (isForbiddenBoss(target)) {
+            dbg("raid/grand boss (melee) -> drop");
+            blacklistForAWhile(target);
+            committedTarget = null;
+            player.setTarget((WorldObject) null);
+            return;
+        }
+
+        // Anchor gate
+        if (anchorSet && !isWithinAnchor(target.getX(), target.getY(), target.getZ())) {
+            blacklistForAWhile(target);
+            committedTarget = null;
+            player.setTarget((WorldObject) null);
+            return;
+        }
+
+        // Zone gating
+        if (player.isInsideZone(ZoneId.PEACE) || target.isInsideZone(ZoneId.PEACE)) {
+            player.sendPacket(ActionFailed.STATIC_PACKET);
+            return;
+        }
+
+        if (!target.isDead()) {
             if (GeoEngine.getInstance().canSeeTarget(player, target)) {
                 player.getAI().tryToAttack(target);
                 player.onActionRequest();
+                markCombatAction();
             } else {
                 followThrottled(target, true);
             }
             return;
         }
 
-        // dead or peace -> stop, then try to follow (legacy)
+        // dead -> stop
         player.sendPacket(ActionFailed.STATIC_PACKET);
-        if (GeoEngine.getInstance().canSeeTarget(player, target)) {
-            followThrottled(target, false);
-        }
     }
 
     /* -------------------- TARGETING -------------------- */
@@ -649,48 +896,60 @@ public class AutofarmPlayerRoutine {
         blacklist.put(c.getObjectId(), System.currentTimeMillis() + BLACKLIST_MS);
     }
 
+    private boolean isForbiddenBoss(Monster m) {
+        return (m instanceof RaidBoss) || (m instanceof GrandBoss);
+    }
+
+    private boolean isWithinAnchor(int x, int y, int z) {
+    	     if (!anchorSet) return true;
+    	     final long dx = (long) x - (long) anchorX;
+    	     final long dy = (long) y - (long) anchorY;
+    	     final int slack = Math.max(0, AutofarmConstants.leashSlack);
+    	     final long r  = (long) Math.sqrt(anchorR2);
+    	     final long r2 = (long) (r + slack) * (r + slack);
+    	     // ignore Z in leash for simplicity
+    	     return (dx * dx + dy * dy) <= r2;
+    	 }
+
     public void targetEligibleCreature() {
         // If current target is dead, do not drop it immediately if sweep is possible; hold a bit.
         if (committedTarget instanceof Monster) {
             Monster m = (Monster) committedTarget;
             if (m.isDead()) {
                 if (m.getSpoilState().isActualSpoiler(player)) {
-                    // hold for sweep cast
                     if (lastDeadSeenAt == 0L) lastDeadSeenAt = System.currentTimeMillis();
                     if (System.currentTimeMillis() - lastDeadSeenAt < DEAD_SWEEP_HOLD_MS) {
-                        // try sweep here too, just in case
                         final L2Skill sweeper = player.getSkill(42);
                         if (sweeper != null) useMagicSkill(sweeper, false);
-                        return; // keep target until we try sweep at least once
+                        return; // keep target briefly
                     }
                 }
-                // clear after hold or if not my spoil
                 committedTarget = null;
                 player.setTarget((WorldObject) null);
                 lastDeadSeenAt = 0L;
             }
         }
 
-        // keep old target if still valid & visible & not blacklisted
-        if (committedTarget != null) {
-            if (!committedTarget.isDead() && !isBlacklisted(committedTarget)) {
-                if (GeoEngine.getInstance().canSeeTarget(player, committedTarget)) {
-                    return;
-                }
-                // Not visible, but alive: try to approach this same target
-                followThrottled(committedTarget, true);
+        // keep old target if still valid & visible & not blacklisted & inside anchor & not a boss
+        if (committedTarget instanceof Monster) {
+            Monster m = (Monster) committedTarget;
+            if (!m.isDead() && !isBlacklisted(m) && !isForbiddenBoss(m)
+                    && (!anchorSet || isWithinAnchor(m.getX(), m.getY(), m.getZ()))
+                    && GeoEngine.getInstance().canSeeTarget(player, m)) {
                 return;
             }
-            // invalid -> clear
             committedTarget = null;
             player.setTarget((WorldObject) null);
         }
 
-        // collect nearby reachable alive monsters (ignore blacklisted)
+        // collect nearby reachable, alive monsters (ignore blacklisted/raids, enforce anchor)
         final List<Monster> targets = getKnownMonstersInRadius(
                 player,
                 AutofarmConstants.targetingRadius,
                 creature -> !isBlacklisted(creature)
+                        && !isForbiddenBoss(creature)
+                        && (!anchorSet || isWithinAnchor(creature.getX(), creature.getY(), creature.getZ()))
+                        && !creature.isInsideZone(ZoneId.PEACE)
                         && GeoEngine.getInstance().canMoveToTarget(
                             player.getX(), player.getY(), player.getZ(),
                             creature.getX(), creature.getY(), creature.getZ())
@@ -717,10 +976,11 @@ public class AutofarmPlayerRoutine {
         final List<Monster> result = new ArrayList<>();
         for (WorldRegion reg : region.getSurroundingRegions()) {
             for (WorldObject obj : reg.getObjects()) {
-                if (obj instanceof Monster
-                        && MathUtil.checkIfInRange(radius, player, obj, true)
-                        && condition.apply((Monster) obj)) {
-                    result.add((Monster) obj);
+                if (obj instanceof Monster) {
+                    Monster m = (Monster) obj;
+                    if (MathUtil.checkIfInRange(radius, player, m, true) && condition.apply(m)) {
+                        result.add(m);
+                    }
                 }
             }
         }
@@ -865,5 +1125,12 @@ public class AutofarmPlayerRoutine {
             if (handler != null)
                 handler.useItem(player, item, false);
         }
+    }
+
+    /* -------------------- Debug -------------------- */
+
+    private void dbg(String msg) {
+        if (!Config.DEBUG) return;
+        LOG.info("[AF][" + player.getName() + "] " + msg);
     }
 }

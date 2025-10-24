@@ -35,6 +35,8 @@ import net.sf.l2j.gameserver.model.spawn.Spawn;
 import net.sf.l2j.gameserver.model.spawn.SpawnData;
 import net.sf.l2j.gameserver.model.spawn.Territory;
 import net.sf.l2j.gameserver.scripting.Quest;
+import net.sf.l2j.gameserver.model.location.SpawnLocation;
+
 
 import org.w3c.dom.Document;
 import org.w3c.dom.NamedNodeMap;
@@ -50,6 +52,9 @@ public class SpawnManager implements IXmlReader
 	private static final String LOAD_SPAWN_DATAS = "SELECT * FROM spawn_data ORDER BY name";
 	private static final String TRUNCATE_SPAWN_DATAS = "TRUNCATE spawn_data";
 	private static final String SAVE_SPAWN_DATAS = "INSERT INTO spawn_data (name, status, current_hp, current_mp, loc_x, loc_y, loc_z, heading, db_value, respawn_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+	private static final String LOAD_CUSTOM_SPAWNS = "SELECT id, npc_id, x, y, z, heading, respawn FROM custom_npc_spawn";
+
+	private final List<CustomSpawnEntry> _customSpawns = new ArrayList<>();
 	
 	private final Map<String, SpawnData> _spawnData = new ConcurrentHashMap<>();
 	
@@ -58,6 +63,23 @@ public class SpawnManager implements IXmlReader
 	private final Set<Spawn> _spawns = ConcurrentHashMap.newKeySet();
 	
 	private int _dynamicGroupId = 0;
+	
+	private static final class CustomSpawnEntry {
+	    final int id;
+	    final int npcId;
+	    final int x, y, z, heading;
+	    final int respawn; // seconds, 0 => no respawn
+
+	    CustomSpawnEntry(int id, int npcId, int x, int y, int z, int heading, int respawn) {
+	        this.id = id;
+	        this.npcId = npcId;
+	        this.x = x;
+	        this.y = y;
+	        this.z = z;
+	        this.heading = heading;
+	        this.respawn = respawn;
+	    }
+	}
 	
 	public SpawnManager()
 	{
@@ -68,6 +90,8 @@ public class SpawnManager implements IXmlReader
 	public void load()
 	{
 		loadSpawnData();
+		loadCustomSpawns();
+
 		LOGGER.info("Loaded {} spawn data.", _spawnData.size());
 		
 		parseFile("./data/xml/spawnlist/");
@@ -246,7 +270,7 @@ public class SpawnManager implements IXmlReader
 	{
 		return _spawnData.get(name);
 	}
-	
+		
 	/**
 	 * Reload {@link Territory}s and {@link NpcMaker}s and spawn NPCs.
 	 */
@@ -363,6 +387,7 @@ public class SpawnManager implements IXmlReader
 		
 		// Spawn Seven Signs NPCs.
 		notifySevenSignsChange();
+		spawnAllCustom();
 	}
 	
 	/**
@@ -822,4 +847,62 @@ public class SpawnManager implements IXmlReader
 	{
 		protected static final SpawnManager INSTANCE = new SpawnManager();
 	}
+	
+	private void loadCustomSpawns() {
+	    _customSpawns.clear();
+	    try (Connection con = ConnectionPool.getConnection();
+	         PreparedStatement ps = con.prepareStatement(LOAD_CUSTOM_SPAWNS);
+	         ResultSet rs = ps.executeQuery()) {
+
+	        while (rs.next()) {
+	            _customSpawns.add(new CustomSpawnEntry(
+	                rs.getInt("id"),
+	                rs.getInt("npc_id"),
+	                rs.getInt("x"),
+	                rs.getInt("y"),
+	                rs.getInt("z"),
+	                rs.getInt("heading"),
+	                rs.getInt("respawn")
+	            ));
+	        }
+	        LOGGER.info("Loaded {} custom spawn entries.", _customSpawns.size());
+	    } catch (Exception e) {
+	        LOGGER.warn("Couldn't load custom_npc_spawn entries.", e);
+	    }
+	}
+
+	private void spawnCustomEntry(CustomSpawnEntry e) {
+	    final NpcTemplate tpl = NpcData.getInstance().getTemplate(e.npcId);
+	    if (tpl == null) {
+	        LOGGER.warn("custom_npc_spawn id {} refers to missing npc_id {}.", e.id, e.npcId);
+	        return;
+	    }
+	    try {
+	        final Spawn s = new Spawn(tpl);
+
+	        // Location = x,y,z only in aCis 409
+	        s.setLoc(new SpawnLocation(e.x, e.y, e.z, e.heading));
+
+
+	        if (e.respawn > 0)
+	            s.setRespawnDelay(e.respawn);
+
+	        addSpawn(s);         // register this individual spawn
+	        s.doSpawn(false);    // spawn now
+	    } catch (Exception ex) {
+	        LOGGER.warn("Failed to spawn custom entry id {} (npcId {}).", e.id, e.npcId, ex);
+	    }
+	}
+
+
+	private void spawnAllCustom() {
+	    int count = 0;
+	    for (CustomSpawnEntry e : _customSpawns) {
+	        spawnCustomEntry(e);
+	        count++;
+	    }
+	    if (count > 0)
+	        LOGGER.info("Spawned {} custom NPCs.", count);
+	}
+
 }

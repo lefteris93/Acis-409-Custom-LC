@@ -9,6 +9,9 @@ import net.sf.l2j.gameserver.network.SystemMessageId;
 import net.sf.l2j.gameserver.network.serverpackets.CharSelectInfo;
 import net.sf.l2j.gameserver.network.serverpackets.RestartResponse;
 import net.sf.l2j.gameserver.taskmanager.AttackStanceTaskManager;
+import net.sf.l2j.gameserver.autopot.AutoPotService;
+import net.sf.l2j.Config;
+
 
 public final class RequestRestart extends L2GameClientPacket
 {
@@ -24,6 +27,11 @@ public final class RequestRestart extends L2GameClientPacket
 		final Player player = getClient().getPlayer();
 		if (player == null)
 			return;
+
+
+		if (Config.AUTOPOT_ENABLED) {
+		    AutoPotService.getInstance().onPlayerLogout(player);
+		}
 		
 		if (player.getActiveEnchantItem() != null || player.isLocked())
 		{

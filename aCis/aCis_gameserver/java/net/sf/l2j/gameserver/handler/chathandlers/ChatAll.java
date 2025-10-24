@@ -21,14 +21,34 @@ public class ChatAll implements IChatHandler
 		if (!player.getClient().performAction(FloodProtector.GLOBAL_CHAT))
 			return;
 		
+		
+		
 		if (text.startsWith(".")) {
-		    var command = text.substring(1).toLowerCase();
-		    final IVoicedCommandHandler voiced = VoicedCommandHandler.getInstance().getVoicedCommand(command);
-		    if (voiced != null) {
-		    	voiced.useVoicedCommand(player, command);
+		    String full = text.substring(1).trim();
+		    if (!full.isEmpty()) {
+		        String command;
+		        String params;
+		        int space = full.indexOf(' ');
+		        if (space >= 0) {
+		            command = full.substring(0, space).toLowerCase();
+		            params  = full.substring(space + 1).trim();
+		        } else {
+		            command = full.toLowerCase();
+		            params = "";
+		        }
+
+		        IVoicedCommandHandler voiced = VoicedCommandHandler.getInstance().getVoicedCommandHandler(command);
+		        if (voiced != null) {
+		            voiced.useVoicedCommand(player, command + (params.isEmpty() ? "" : " " + params));
+		            return;
+		        }
+
+		        player.sendMessage("Unknown voiced command: ." + full);
 		        return;
 		    }
+		    return;  // empty command after dot
 		}
+
 
 
 		
