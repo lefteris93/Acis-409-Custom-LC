@@ -1,24 +1,32 @@
 package net.sf.l2j.gameserver.autofarm;
 
-import java.util.Arrays;
 import java.util.List;
+import net.sf.l2j.Config;
 
 public class AutofarmConstants {
-    public final static Integer shortcutsPageIndex = 9;
-    public final static Integer targetingRadius = 2000;
-    public final static Integer lowLifePercentageThreshold = 30;
-    public final static Integer useMpPotsPercentageThreshold = 30;
-    public final static Integer useHpPotsPercentageThreshold = 30;
-    public final static Integer mpPotItemId = 728;
-    public final static Integer hpPotItemId = 1539;
-    public final static Integer hpPotSkillId = 2037;
+public static final int shortcutsPageIndex = Config.AUTOFARM_SHORTCUTS_PAGE;
+public static final int targetingRadius = Config.AUTOFARM_TARGET_RADIUS;
+public static final int lowLifePercentageThreshold = Config.AUTOFARM_LOW_HP_THRESHOLD;
+public static final int useMpPotsPercentageThreshold = Config.AUTOFARM_USE_MP_POTS_PERCENT;
+public static final int useHpPotsPercentageThreshold = Config.AUTOFARM_USE_HP_POTS_PERCENT;
+public static final int mpPotItemId = Config.AUTOFARM_MP_POT_ITEM_ID;
+public static final int hpPotItemId = Config.AUTOFARM_HP_POT_ITEM_ID;
+public static final int hpPotSkillId = Config.AUTOFARM_HP_POT_SKILL_ID;
+public static final List<Integer> attackSlots = Config.AUTOFARM_ATTACK_SLOTS;
+public static final List<Integer> chanceSlots = Config.AUTOFARM_CHANCE_SLOTS;
+public static final List<Integer> selfSlots = Config.AUTOFARM_SELF_SLOTS;
+public static final List<Integer> lowLifeSlots = Config.AUTOFARM_LOW_LIFE_SLOTS;
+public static final int farmAnchorMaxRadius = Config.AUTOFARM_ANCHOR_MAX_RADIUS;
+public static final int leashSlack = Config.AUTOFARM_LEASH_SLACK;
+public static final int anchorReturnIdleMs = Config.AUTOFARM_RETURN_TO_ANCHOR_MS;
 
-    public final static List<Integer> attackSlots = Arrays.asList(0, 1, 2, 3);
-    public final static List<Integer> chanceSlots = Arrays.asList(4, 5);
-    public final static List<Integer> selfSlots = Arrays.asList(6, 7, 8, 9);
-    public final static List<Integer> lowLifeSlots = Arrays.asList(10, 11);
-    public static int  farmAnchorMaxRadius = 1200; // already referenced
-    public static int  leashSlack = 120;           // small tolerance beyond radius
-    public static int  anchorReturnIdleMs = 10000; // optional idle return
+public static final int minCastInterval      = Config.AUTOFARM_MIN_CAST_INTERVAL;
+public static final int followNudgeInterval  = Config.AUTOFARM_FOLLOW_NUDGE_INTERVAL;
+public static final int blacklistDuration    = Config.AUTOFARM_BLACKLIST_DURATION;
+public static final int sweepHoldDuration    = Config.AUTOFARM_SWEEP_HOLD_DURATION;
+public static final int stuckTicksThreshold  = Config.AUTOFARM_STUCK_TICKS_THRESHOLD;
+public static final int stuckMoveDelta       = Config.AUTOFARM_STUCK_MOVE_DELTA;
+public static final int defaultRange         = Config.AUTOFARM_DEFAULT_RANGE;
+
 
 }

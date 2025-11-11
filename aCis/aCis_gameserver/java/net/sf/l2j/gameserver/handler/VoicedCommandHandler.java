@@ -5,6 +5,7 @@ import java.util.Map;
 
 import net.sf.l2j.gameserver.autofarm.AutofarmCommandHandler;
 import net.sf.l2j.gameserver.autopot.AutoPotVoiced;
+import net.sf.l2j.gameserver.autobuff.AutoBuffVoiced;
 
 /**
  * Central dispatcher for voiced commands (text starting with '.').
@@ -27,6 +28,7 @@ public final class VoicedCommandHandler
         // Register all voiced handlers here.
         registerVoicedCommand(new AutofarmCommandHandler());
         registerVoicedCommand(new AutoPotVoiced());
+        registerVoicedCommand(new AutoBuffVoiced());  // Register our new auto-buff handler
     }
 
     public void registerVoicedCommand(IVoicedCommandHandler handler)

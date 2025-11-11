@@ -1,12 +1,18 @@
 package net.sf.l2j.gameserver.handler;
 
 import net.sf.l2j.gameserver.model.item.kind.EtcItem;
+import net.sf.l2j.gameserver.stackableLSBOG.LifeStoneBookHandler;
+
+
 
 public class ItemHandler extends AbstractHandler<Integer, IItemHandler>
 {
 	protected ItemHandler()
 	{
 		super(IItemHandler.class, "itemhandlers");
+		
+		registerHandler(new LifeStoneBookHandler()); // Register stackable LS & BOG support
+
 	}
 	
 	@Override

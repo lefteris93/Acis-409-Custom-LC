@@ -51,19 +51,19 @@ public class Q234_FatesWhisper extends Quest
 		CHEST_SPAWN.put(25126, 31029);
 		CHEST_SPAWN.put(25220, 31030);
 		
-		WEAPONS.put(79, "Sword of Damascus");
-		WEAPONS.put(97, "Lance");
-		WEAPONS.put(171, "Deadman's Glory");
-		WEAPONS.put(175, "Art of Battle Axe");
-		WEAPONS.put(210, "Staff of Evil Spirits");
-		WEAPONS.put(234, "Demon Dagger");
-		WEAPONS.put(268, "Bellion Cestus");
-		WEAPONS.put(287, "Bow of Peril");
-		WEAPONS.put(2626, "Samurai Dual-sword");
-		WEAPONS.put(7883, "Guardian Sword");
-		WEAPONS.put(7889, "Wizard's Tear");
-		WEAPONS.put(7893, "Kaim Vanul's Bones");
-		WEAPONS.put(7901, "Star Buster");
+		WEAPONS.put(6364, "Forgotten Blade");
+		WEAPONS.put(6580, "Tallum Blade*Dark Legion's Edge");
+		WEAPONS.put(7575, "Draconic Bow");
+		WEAPONS.put(6370, "Saint Spear");
+		WEAPONS.put(6365, "Basalt Battlehammer");
+		WEAPONS.put(6369, "Dragon Hunter Axe");
+		WEAPONS.put(6367, "Angel Slayer");
+		WEAPONS.put(6371, "Demon Splinter");
+		WEAPONS.put(6579, "Arcana Mace");
+		WEAPONS.put(6372, "Heaven's Divider");
+		WEAPONS.put(6366, "Imperial Staff");
+		WEAPONS.put(6368, "Shining Bow");
+		WEAPONS.put(6377, "Imperial Crusader Shield");
 		
 		setItemsIds(PIPETTE_KNIFE, RED_PIPETTE_KNIFE);
 		
@@ -133,7 +133,7 @@ public class Q234_FatesWhisper extends Quest
 					giveItems(player, STAR_OF_DESTINY, 1);
 					player.broadcastPacket(new SocialAction(player, 3));
 					playSound(player, SOUND_FINISH);
-					st.exitQuest(false);
+					st.exitQuest(true);
 				}
 				else
 					htmltext = getHtmlText("31002-15.htm").replace("%weaponname%", WEAPONS.get(itemId));

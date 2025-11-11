@@ -73,6 +73,58 @@ public final class Config
 	
 	public static boolean DEBUG;
 	
+
+	// --------------------------------------------------
+	// Stackable LS & BOG
+	// --------------------------------------------------
+	
+	public static boolean ENABLE_STACKABLE_LIFE_STONES;
+	public static boolean ENABLE_STACKABLE_BOG;
+	public static List<Integer> STACKABLE_LIFE_STONE_IDS;
+	public static List<Integer> STACKABLE_BOG_IDS;
+	
+	// --------------------------------------------------
+	// AutoFarm Configuration
+	// --------------------------------------------------
+
+	public static int AUTOFARM_STUCK_TICKS_THRESHOLD;
+	public static int AUTOFARM_STUCK_MOVE_DELTA;
+
+
+	public static int AUTOFARM_TARGET_RADIUS;
+	public static int AUTOFARM_ANCHOR_MAX_RADIUS;
+	public static int AUTOFARM_LEASH_SLACK;
+	public static int AUTOFARM_RETURN_TO_ANCHOR_MS;
+	public static int AUTOFARM_LOW_HP_THRESHOLD;
+	public static int AUTOFARM_USE_HP_POTS_PERCENT;
+	public static int AUTOFARM_USE_MP_POTS_PERCENT;
+	public static int AUTOFARM_HP_POT_ITEM_ID;
+	public static int AUTOFARM_HP_POT_SKILL_ID;
+	public static int AUTOFARM_MP_POT_ITEM_ID;
+	public static List<Integer> AUTOFARM_ATTACK_SLOTS;
+	public static List<Integer> AUTOFARM_CHANCE_SLOTS;
+	public static List<Integer> AUTOFARM_SELF_SLOTS;
+	public static List<Integer> AUTOFARM_LOW_LIFE_SLOTS;
+	public static int AUTOFARM_SHORTCUTS_PAGE;
+	public static int AUTOFARM_MIN_CAST_INTERVAL;
+	public static int AUTOFARM_FOLLOW_NUDGE_INTERVAL;
+	public static int AUTOFARM_BLACKLIST_DURATION;
+	public static int AUTOFARM_SWEEP_HOLD_DURATION;
+	public static int AUTOFARM_DEFAULT_RANGE;
+
+	// --------------------------------------------------
+	// Newbie Players Auto-Buffs System
+	// --------------------------------------------------
+	
+
+	public static boolean NEWBIE_BUFFS_ENABLED;
+	public static int NEWBIE_BUFFS_LVL_THRESHOLD;
+	public static int NEWBIE_BUFFS_INTERVAL;
+	public static IntIntHolder[] NEWBIE_BUFFS_FIGHTER_SKILLS;
+	public static IntIntHolder[] NEWBIE_BUFFS_MAGE_SKILLS;
+
+	
+	
 	// --------------------------------------------------
 	// Clans settings
 	// --------------------------------------------------
@@ -588,6 +640,10 @@ public final class Config
 		}
 		return out;
 	}
+	
+	
+	
+	
 
 	/**
 	 * Loads AutoPot settings from provided properties instance.
@@ -629,7 +685,59 @@ public final class Config
 		// --------------------------------------------------
 		
 		DEBUG = custom.getProperty("Debug", false);
+		
+
+		// --------------------------------------------------
+		// Stackable LS BOG
+		// --------------------------------------------------
 	
+		ENABLE_STACKABLE_LIFE_STONES = custom.getProperty("EnableStackableLifeStones", false);
+	    ENABLE_STACKABLE_BOG = custom.getProperty("EnableStackableBOG", false);
+
+	    STACKABLE_LIFE_STONE_IDS = parseIntegerList(custom.getProperty("StackableLifeStoneIds", "8723,8724,8725,8726,8727,8728,8729,8730,8731,8732,8733,8734,8735,8736,8737,8738,8739,8740,8741,8742,8743,8744,8745,8746,8747,8748,8749,8750,8751,8752,8753,8754,8755,8756,8757,8758,8759,8760,8761,8762"));
+	    STACKABLE_BOG_IDS = parseIntegerList(custom.getProperty("StackableBOGIds", "6622,8621"));
+
+
+		// --------------------------------------------------
+		// Autofarm
+		// --------------------------------------------------
+		
+
+		AUTOFARM_TARGET_RADIUS = custom.getProperty("AutoFarmTargetRadius", 2000);
+		AUTOFARM_ANCHOR_MAX_RADIUS = custom.getProperty("AutoFarmAnchorMaxRadius", 1200);
+		AUTOFARM_LEASH_SLACK = custom.getProperty("AutoFarmLeashSlack", 120);
+		AUTOFARM_RETURN_TO_ANCHOR_MS = custom.getProperty("AutoFarmReturnToAnchorMs", 10000);
+		AUTOFARM_LOW_HP_THRESHOLD = custom.getProperty("AutoFarmLowHPThreshold", 30);
+		AUTOFARM_USE_HP_POTS_PERCENT = custom.getProperty("AutoFarmUseHpPotsPercent", 30);
+		AUTOFARM_USE_MP_POTS_PERCENT = custom.getProperty("AutoFarmUseMpPotsPercent", 30);
+		AUTOFARM_HP_POT_ITEM_ID = custom.getProperty("AutoFarmHpPotItemId", 1539);
+		AUTOFARM_HP_POT_SKILL_ID = custom.getProperty("AutoFarmHpPotSkillId", 2037);
+		AUTOFARM_MP_POT_ITEM_ID = custom.getProperty("AutoFarmMpPotItemId", 728);
+		AUTOFARM_ATTACK_SLOTS = parseIntegerList(custom.getProperty("AutoFarmAttackSlots", "0,1,2,3"));
+		AUTOFARM_CHANCE_SLOTS = parseIntegerList(custom.getProperty("AutoFarmChanceSlots", "4,5"));
+		AUTOFARM_SELF_SLOTS = parseIntegerList(custom.getProperty("AutoFarmSelfSlots", "6,7,8,9"));
+		AUTOFARM_LOW_LIFE_SLOTS = parseIntegerList(custom.getProperty("AutoFarmLowLifeSlots", "10,11"));
+		AUTOFARM_SHORTCUTS_PAGE = custom.getProperty("AutoFarmShortcutsPage", 9);
+		AUTOFARM_MIN_CAST_INTERVAL      = custom.getProperty("AutoFarmMinCastInterval", 700);  
+		AUTOFARM_FOLLOW_NUDGE_INTERVAL  = custom.getProperty("AutoFarmFollowNudgeInterval", 250);  
+		AUTOFARM_BLACKLIST_DURATION     = custom.getProperty("AutoFarmBlacklistDuration", 8000);  
+		AUTOFARM_SWEEP_HOLD_DURATION    = custom.getProperty("AutoFarmSweepHoldDuration", 1000);  
+		AUTOFARM_STUCK_TICKS_THRESHOLD  = custom.getProperty("AutoFarmStuckTicksThreshold", 5);  
+		AUTOFARM_STUCK_MOVE_DELTA       = custom.getProperty("AutoFarmStuckMoveDelta", 15);  
+		AUTOFARM_DEFAULT_RANGE        = custom.getProperty("AutoFarmDefaultRange", 15);
+		
+		
+		// --------------------------------------------------
+		// Newbie Players Auto-Buffs System
+		// --------------------------------------------------
+		
+		NEWBIE_BUFFS_ENABLED       = custom.getProperty("NewbieAutoBuffsEnabled", false);
+	    NEWBIE_BUFFS_LVL_THRESHOLD = custom.getProperty("NewbieAutoBuffsLevelThreshold", 20);
+	    NEWBIE_BUFFS_INTERVAL      = custom.getProperty("NewbieAutoBuffsInterval", 3600);       // seconds
+	    NEWBIE_BUFFS_FIGHTER_SKILLS = custom.parseIntIntList("NewbieAutoBuffsFighterSkills", "4322-1;4323-1");
+	    NEWBIE_BUFFS_MAGE_SKILLS = custom.parseIntIntList("NewbieAutoBuffsMageSkills", "4322-1;4323-1");
+
+		
 	}
 	
 	/**
@@ -1171,6 +1279,7 @@ public final class Config
 		
 		// custom settings
 		loadAutopots();
+		
 
 	}
 	

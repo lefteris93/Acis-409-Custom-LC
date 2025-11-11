@@ -47,6 +47,8 @@ import net.sf.l2j.gameserver.network.serverpackets.SystemMessage;
 import net.sf.l2j.gameserver.network.serverpackets.UserInfo;
 import net.sf.l2j.gameserver.scripting.QuestState;
 import net.sf.l2j.gameserver.skills.L2Skill;
+import net.sf.l2j.gameserver.autobuff.AutoBuffManager;
+
 
 public class PlayerStatus extends PlayableStatus<Player>
 {
@@ -620,6 +622,15 @@ public class PlayerStatus extends PlayableStatus<Player>
 			
 			_actor.broadcastPacket(new SocialAction(_actor, 15));
 			_actor.sendPacket(SystemMessageId.YOU_INCREASED_YOUR_LEVEL);
+			
+			if (_actor.getStatus().getLevel() > Config.NEWBIE_BUFFS_LVL_THRESHOLD) {
+		        if (AutoBuffManager.getInstance().isBuffing(_actor)) {
+		            AutoBuffManager.getInstance().stopBuff(_actor, false);
+		            _actor.sendMessage("Your level is now above " + Config.NEWBIE_BUFFS_LVL_THRESHOLD 
+		                                + ". Newbie auto-buffs have been disabled.");
+		        }
+		    }
+			
 		}
 		
 		// Refresh player skills (autoGet skills or all available skills if Config.AUTO_LEARN_SKILLS is activated).

@@ -76,12 +76,12 @@ public class AutofarmPlayerRoutine {
     private Creature committedTarget = null;
 
     // Throttles & State
-    private static final long MIN_CAST_INTERVAL_MS = 700L;      // global min between cast attempts
-    private static final long FOLLOW_NUDGE_INTERVAL_MS = 250L;  // throttle follow calls
-    private static final long BLACKLIST_MS = 8_000L;            // unreachable target blacklist duration
-    private static final long DEAD_SWEEP_HOLD_MS = 1_000L;      // hold on dead target to sweep before retarget
-    private static final int  STUCK_TICKS_THRESHOLD = 5;        // anti-stuck sensitivity
-    private static final int  STUCK_MOVE_DELTA = 15;            // distance threshold to consider "not moving"
+   // private static final long MIN_CAST_INTERVAL_MS = 700L;      // global min between cast attempts
+   // private static final long FOLLOW_NUDGE_INTERVAL_MS = 250L;  // throttle follow calls
+    //private static final long BLACKLIST_MS = 8_000L;            // unreachable target blacklist duration
+    //private static final long DEAD_SWEEP_HOLD_MS = 1_000L;      // hold on dead target to sweep before retarget
+    //private static final int  STUCK_TICKS_THRESHOLD = 5;        // anti-stuck sensitivity
+   // private static final int  STUCK_MOVE_DELTA = 15;            // distance threshold to consider "not moving"
 
     private long nextCastAllowedAt = 0L;
     private long nextFollowNudgeAt = 0L;
@@ -312,7 +312,7 @@ public class AutofarmPlayerRoutine {
             final L2Skill s = player.getSkill(id);
             if (s != null && s.getCastRange() > 0) min = Math.min(min, s.getCastRange());
         }
-        if (min == Integer.MAX_VALUE) return player.isMageClass() ? 600 : 600;
+        if (min == Integer.MAX_VALUE) return AutofarmConstants.defaultRange;
         return min;
     }
 
@@ -320,7 +320,7 @@ public class AutofarmPlayerRoutine {
         if (target == null) return;
         long now = System.currentTimeMillis();
         if (now < nextFollowNudgeAt) return;
-        nextFollowNudgeAt = now + FOLLOW_NUDGE_INTERVAL_MS;
+        nextFollowNudgeAt = now + AutofarmConstants.followNudgeInterval;
         player.getAI().tryToFollow(target, recheck);
     }
 
@@ -372,8 +372,8 @@ public class AutofarmPlayerRoutine {
 
         if (!needApproach) { stuckTicks = 0; return; }
 
-        if (dx + dy + dz < STUCK_MOVE_DELTA) {
-            if (++stuckTicks >= STUCK_TICKS_THRESHOLD) {
+        if (dx + dy + dz < AutofarmConstants.stuckMoveDelta) {
+            if (++stuckTicks >= AutofarmConstants.stuckTicksThreshold) {
                 // Nudge follow/path resolve
                 followThrottled(committedTarget, true);
                 ThreadPool.schedule(() -> {
@@ -750,7 +750,7 @@ public class AutofarmPlayerRoutine {
     private void castSpellWithAppropriateTarget(L2Skill skill, Boolean forceOnSelf) {
         long now = System.currentTimeMillis();
         if (now < nextCastAllowedAt) return; // throttle cast attempts
-        nextCastAllowedAt = now + MIN_CAST_INTERVAL_MS;
+        nextCastAllowedAt = now + AutofarmConstants.minCastInterval;
 
         if (forceOnSelf) {
             final WorldObject oldTarget = player.getTarget();
@@ -793,7 +793,7 @@ public class AutofarmPlayerRoutine {
             if (needsRange || noLOS) {
                 followThrottled(committedTarget, true);
 
-                long delay = Math.max(450L, Math.min(900L, MIN_CAST_INTERVAL_MS + 200L));
+                long delay = Math.max(450L, Math.min(900L, AutofarmConstants.minCastInterval + 200L));
                 nextCastAllowedAt = now + delay;
 
                 ThreadPool.schedule(() -> {
@@ -893,7 +893,7 @@ public class AutofarmPlayerRoutine {
     }
 
     private void blacklistForAWhile(Creature c) {
-        blacklist.put(c.getObjectId(), System.currentTimeMillis() + BLACKLIST_MS);
+        blacklist.put(c.getObjectId(), System.currentTimeMillis() + AutofarmConstants.blacklistDuration);
     }
 
     private boolean isForbiddenBoss(Monster m) {
@@ -918,7 +918,7 @@ public class AutofarmPlayerRoutine {
             if (m.isDead()) {
                 if (m.getSpoilState().isActualSpoiler(player)) {
                     if (lastDeadSeenAt == 0L) lastDeadSeenAt = System.currentTimeMillis();
-                    if (System.currentTimeMillis() - lastDeadSeenAt < DEAD_SWEEP_HOLD_MS) {
+                    if (System.currentTimeMillis() - lastDeadSeenAt < AutofarmConstants.sweepHoldDuration) {
                         final L2Skill sweeper = player.getSkill(42);
                         if (sweeper != null) useMagicSkill(sweeper, false);
                         return; // keep target briefly

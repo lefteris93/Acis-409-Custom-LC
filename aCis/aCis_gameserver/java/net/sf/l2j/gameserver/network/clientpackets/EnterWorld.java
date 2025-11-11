@@ -3,6 +3,7 @@ package net.sf.l2j.gameserver.network.clientpackets;
 import java.util.Map.Entry;
 
 import net.sf.l2j.Config;
+import net.sf.l2j.gameserver.autobuff.AutoBuffManager;
 import net.sf.l2j.gameserver.autopot.AutoPotService; // add this import at top
 import net.sf.l2j.gameserver.communitybbs.manager.MailBBSManager;
 import net.sf.l2j.gameserver.data.SkillTable.FrequentSkill;
@@ -271,6 +272,17 @@ public class EnterWorld extends L2GameClientPacket
 		
 		if (Config.AUTOPOT_ENABLED) {
 		    AutoPotService.getInstance().onPlayerLogin(player);
+		}
+		
+		if (Config.NEWBIE_BUFFS_ENABLED) {
+		    if (player.getMemos().getBool("AutoBuff", false) && player.getStatus().getLevel() <= Config.NEWBIE_BUFFS_LVL_THRESHOLD) {
+		        AutoBuffManager.getInstance().startBuff(player);
+		    } else {
+		        // If the flag was set but player out-leveled, remove the flag
+		        if (player.getMemos().getBool("AutoBuff", false) && player.getStatus().getLevel() > Config.NEWBIE_BUFFS_LVL_THRESHOLD) {
+		            player.getMemos().unset("AutoBuff");
+		        }
+		    }
 		}
 		
 		// Tutorial
