@@ -1,4 +1,6 @@
 eclipse.preferences.version=1
 encoding//aCis_gameserver/java/net/sf/l2j/gameserver/autofarm/AutofarmPlayerRoutine.java=UTF-8
+encoding//aCis_gameserver/java/net/sf/l2j/gameserver/autopot/AutoPotService.java=UTF-8
+encoding//aCis_gameserver/java/net/sf/l2j/gameserver/stackableLSBOG/LifeStoneBookHandler.java=UTF-8
 encoding//aCis_gameserver/java/net/sf/l2j/gameserver/taskmanager/HerbCleanupTask.java=UTF-8
 encoding/<project>=windows-1252
