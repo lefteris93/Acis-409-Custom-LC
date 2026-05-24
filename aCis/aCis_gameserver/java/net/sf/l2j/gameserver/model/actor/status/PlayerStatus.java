@@ -48,6 +48,7 @@ import net.sf.l2j.gameserver.network.serverpackets.UserInfo;
 import net.sf.l2j.gameserver.scripting.QuestState;
 import net.sf.l2j.gameserver.skills.L2Skill;
 import net.sf.l2j.gameserver.autobuff.AutoBuffManager;
+import net.sf.l2j.gameserver.autofarm.AutofarmManager;
 
 
 public class PlayerStatus extends PlayableStatus<Player>
@@ -239,6 +240,8 @@ public class PlayerStatus extends PlayableStatus<Player>
 			}
 			
 			_actor.doDie(attacker);
+
+			AutofarmManager.INSTANCE.stopFarm(_actor);
 			
 			final QuestState qs = _actor.getQuestList().getQuestState("Tutorial");
 			if (qs != null)

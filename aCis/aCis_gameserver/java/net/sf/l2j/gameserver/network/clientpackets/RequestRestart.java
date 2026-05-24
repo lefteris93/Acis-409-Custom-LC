@@ -11,6 +11,7 @@ import net.sf.l2j.gameserver.network.serverpackets.RestartResponse;
 import net.sf.l2j.gameserver.taskmanager.AttackStanceTaskManager;
 import net.sf.l2j.gameserver.autopot.AutoPotService;
 import net.sf.l2j.Config;
+import net.sf.l2j.gameserver.autofarm.AutofarmManager;
 
 
 public final class RequestRestart extends L2GameClientPacket
@@ -66,6 +67,8 @@ public final class RequestRestart extends L2GameClientPacket
 		
 		// detach the client from the char so that the connection isnt closed in the deleteMe
 		player.setClient(null);
+		
+		AutofarmManager.INSTANCE.stopFarm(player);
 		
 		// removing player from the world
 		player.deleteMe();

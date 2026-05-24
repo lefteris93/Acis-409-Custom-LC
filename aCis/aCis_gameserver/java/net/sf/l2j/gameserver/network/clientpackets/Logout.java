@@ -8,6 +8,7 @@ import net.sf.l2j.gameserver.network.serverpackets.ActionFailed;
 import net.sf.l2j.gameserver.taskmanager.AttackStanceTaskManager;
 import net.sf.l2j.gameserver.autopot.AutoPotService;
 import net.sf.l2j.gameserver.autobuff.AutoBuffManager;
+import net.sf.l2j.gameserver.autofarm.AutofarmManager;
 
 import net.sf.l2j.Config;
 
@@ -63,6 +64,9 @@ public final class Logout extends L2GameClientPacket
 		}
 				
 		player.removeFromBossZone();
+		
+		AutofarmManager.INSTANCE.stopFarm(player);
+		
 		player.logout(true);
 		
 	}
