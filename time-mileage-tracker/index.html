@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#118A6C">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Worklog — Hours &amp; Mileage</title>
+<style>
+:root{
+  --bg:#F6F7F5; --surface:#FFFFFF; --surface2:#EEF1ED;
+  --ink:#20241F; --ink2:#5A6156; --ink3:#8A9086;
+  --line:#DDE2DB; --track:#E4E9E2;
+  --accent:#118A6C; --accent-ink:#0C6B54; --accent-soft:#118A6C1A;
+  --trip:#B8842C; --trip-ink:#8F6318; --trip-soft:#B8842C1F;
+  --danger:#B3452F; --focus:#118A6C;
+  --shadow:0 1px 2px rgba(32,36,31,.06),0 2px 8px rgba(32,36,31,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#171B19; --surface:#1F2521; --surface2:#262D28;
+    --ink:#E7EAE4; --ink2:#A9B0A6; --ink3:#7B8278;
+    --line:#333A34; --track:#2B322C;
+    --accent:#118A6C; --accent-ink:#43C29C; --accent-soft:#118A6C33;
+    --trip:#B8842C; --trip-ink:#DBA94E; --trip-soft:#B8842C33;
+    --danger:#E07B5F; --focus:#43C29C;
+    --shadow:none;
+  }
+}
+:root[data-theme="light"]{
+  --bg:#F6F7F5; --surface:#FFFFFF; --surface2:#EEF1ED;
+  --ink:#20241F; --ink2:#5A6156; --ink3:#8A9086;
+  --line:#DDE2DB; --track:#E4E9E2;
+  --accent:#118A6C; --accent-ink:#0C6B54; --accent-soft:#118A6C1A;
+  --trip:#B8842C; --trip-ink:#8F6318; --trip-soft:#B8842C1F;
+  --danger:#B3452F; --focus:#118A6C;
+  --shadow:0 1px 2px rgba(32,36,31,.06),0 2px 8px rgba(32,36,31,.05);
+}
+:root[data-theme="dark"]{
+  --bg:#171B19; --surface:#1F2521; --surface2:#262D28;
+  --ink:#E7EAE4; --ink2:#A9B0A6; --ink3:#7B8278;
+  --line:#333A34; --track:#2B322C;
+  --accent:#118A6C; --accent-ink:#43C29C; --accent-soft:#118A6C33;
+  --trip:#B8842C; --trip-ink:#DBA94E; --trip-soft:#B8842C33;
+  --danger:#E07B5F; --focus:#43C29C;
+  --shadow:none;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding-bottom:calc(72px + env(safe-area-inset-bottom));
+}
+.wrap{max-width:640px;margin:0 auto;padding:0 14px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+
+/* header */
+header{padding:18px 0 10px}
+.brand{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+h1{font-size:20px;font-weight:700;letter-spacing:-.01em;margin:0}
+.today-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;
+  padding:4px 10px;border-radius:999px;
+}
+.chip.hours{background:var(--accent-soft);color:var(--accent-ink)}
+.chip.trip{background:var(--trip-soft);color:var(--trip-ink)}
+.chip .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.chip.hours .dot{background:var(--accent)}
+.chip.trip .dot{background:var(--trip)}
+.hdate{font-size:13px;color:var(--ink2)}
+
+/* panels */
+.panel{display:none}
+.panel.active{display:block}
+h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2);margin:22px 0 8px}
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  padding:14px;box-shadow:var(--shadow);
+}
+
+/* forms */
+form .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form .grid .full{grid-column:1 / -1}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--ink2)}
+input[type=date],input[type=time],input[type=number],input[type=text],select{
+  width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;
+  background:var(--bg);color:var(--ink);min-height:42px;
+  font-variant-numeric:tabular-nums;
+}
+input::placeholder{color:var(--ink3)}
+.check{flex-direction:row;align-items:center;gap:8px;min-height:42px;font-size:14px;color:var(--ink)}
+.check input{width:18px;height:18px;accent-color:var(--accent);min-height:0}
+.form-actions{display:flex;gap:8px;margin-top:12px}
+.btn{
+  border:1px solid var(--line);border-radius:8px;background:var(--surface2);
+  padding:10px 16px;font-weight:600;font-size:14px;cursor:pointer;color:var(--ink);
+}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.trip-primary{background:var(--trip);border-color:var(--trip);color:#fff}
+.btn.danger{color:var(--danger);border-color:var(--danger);background:transparent}
+.btn.ghost{background:transparent}
+.btn:active{transform:translateY(1px)}
+.hint{font-size:12px;color:var(--ink3);margin-top:8px}
+
+/* entry lists */
+.day-group{margin-top:14px}
+.day-head{
+  display:flex;justify-content:space-between;align-items:baseline;
+  font-size:13px;font-weight:700;color:var(--ink2);
+  padding:0 2px 6px;
+}
+.day-head .day-total{font-variant-numeric:tabular-nums;color:var(--ink)}
+.entry{
+  background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start;
+}
+.entry .stripe{width:4px;align-self:stretch;border-radius:2px;flex:none}
+.entry.h .stripe{background:var(--accent)}
+.entry.t .stripe{background:var(--trip)}
+.entry .body{flex:1;min-width:0}
+.entry .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.entry .title{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.entry .amount{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.entry.h .amount{color:var(--accent-ink)}
+.entry.t .amount{color:var(--trip-ink)}
+.entry .sub{font-size:13px;color:var(--ink2);margin-top:2px;overflow-wrap:anywhere}
+.entry .note{font-size:13px;color:var(--ink3);margin-top:2px;overflow-wrap:anywhere}
+.entry .ops{display:flex;flex-direction:column;gap:6px}
+.iconbtn{
+  border:1px solid var(--line);background:var(--surface2);border-radius:7px;
+  width:32px;height:32px;display:grid;place-items:center;cursor:pointer;color:var(--ink2);
+  padding:0;
+}
+.iconbtn.del{color:var(--danger)}
+.empty{
+  text-align:center;color:var(--ink3);font-size:14px;
+  padding:28px 12px;border:1px dashed var(--line);border-radius:12px;margin-top:14px;
+}
+
+/* report */
+.period-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.period-row select{flex:1;min-width:150px}
+.period-row .range{display:flex;gap:8px;flex:1 1 100%}
+.period-row .range[hidden]{display:none}
+.period-row .range input{flex:1}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  padding:12px 14px;box-shadow:var(--shadow);
+}
+.tile .k{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2)}
+.tile .v{font-size:26px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:2px}
+.tile .s{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.bar-row{margin-top:10px}
+.bar-head{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-bottom:3px}
+.bar-head .bl{font-weight:600;overflow-wrap:anywhere}
+.bar-head .bv{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.bar-track{height:10px;background:var(--track);border-radius:4px;overflow:hidden}
+.bar-fill{height:100%;border-radius:4px;min-width:3px}
+.bar-fill.h{background:var(--accent)}
+.bar-fill.t{background:var(--trip)}
+.routes li{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.routes li:last-child{border-bottom:0}
+.routes{list-style:none;margin:4px 0 0;padding:0}
+.routes .rn{overflow-wrap:anywhere}
+.routes .rv{color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* data panel */
+.stack{display:flex;flex-direction:column;gap:8px}
+.stack .btn{width:100%;text-align:center}
+.rate-row{display:flex;align-items:center;gap:10px}
+.rate-row input{max-width:120px}
+.filelabel{display:block}
+.filelabel input{display:none}
+
+/* bottom tabs */
+nav{
+  position:fixed;left:0;right:0;bottom:0;z-index:10;
+  background:var(--surface);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.tabs{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+.tab{
+  background:none;border:0;padding:8px 0 9px;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+  font-size:11px;font-weight:600;color:var(--ink3);
+}
+.tab svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tab[aria-selected="true"]{color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Worklog</h1>
+      <span class="hdate" id="hdate"></span>
+    </div>
+    <div class="today-chips">
+      <span class="chip hours"><span class="dot"></span><span id="chip-hours">0 h today</span></span>
+      <span class="chip trip"><span class="dot"></span><span id="chip-km">0 km today</span></span>
+    </div>
+  </header>
+
+  <!-- HOURS -->
+  <section class="panel active" id="panel-hours" role="tabpanel" aria-label="Hours">
+    <div class="card">
+      <form id="hours-form">
+        <div class="grid">
+          <label>Date
+            <input type="date" id="h-date" required>
+          </label>
+          <label class="full">Project
+            <input type="text" id="h-project" list="projects" placeholder="e.g. Server maintenance" required maxlength="80" autocomplete="off">
+          </label>
+          <label>Start
+            <input type="time" id="h-start">
+          </label>
+          <label>End
+            <input type="time" id="h-end">
+          </label>
+          <label>Hours
+            <input type="number" id="h-hours" min="0.05" max="24" step="0.05" placeholder="e.g. 3.5" required>
+          </label>
+          <label>Note
+            <input type="text" id="h-note" placeholder="optional" maxlength="200" autocomplete="off">
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn primary" id="h-submit">Add hours</button>
+          <button type="button" class="btn ghost" id="h-cancel" hidden>Cancel</button>
+        </div>
+        <p class="hint">Fill start and end and the hours are calculated for you — or type the hours directly.</p>
+      </form>
+    </div>
+    <div id="hours-list"></div>
+  </section>
+
+  <!-- TRIPS -->
+  <section class="panel" id="panel-trips" role="tabpanel" aria-label="Trips">
+    <div class="card">
+      <form id="trip-form">
+        <div class="grid">
+          <label>Date
+            <input type="date" id="t-date" required>
+          </label>
+          <label class="full">From
+            <input type="text" id="t-from" list="places" placeholder="e.g. Home" required maxlength="80" autocomplete="off">
+          </label>
+          <label class="full">To
+            <input type="text" id="t-to" list="places" placeholder="e.g. Client office, Patras" required maxlength="80" autocomplete="off">
+          </label>
+          <label>Distance (km)
+            <input type="number" id="t-km" min="0.1" max="5000" step="0.1" placeholder="e.g. 32.4" required>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="t-round"> Round trip
+          </label>
+          <label>Project
+            <input type="text" id="t-project" list="projects" placeholder="optional" maxlength="80" autocomplete="off">
+          </label>
+          <label>Note
+            <input type="text" id="t-note" placeholder="optional" maxlength="200" autocomplete="off">
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn trip-primary" id="t-submit">Add trip</button>
+          <button type="button" class="btn ghost" id="t-cancel" hidden>Cancel</button>
+        </div>
+        <p class="hint">Enter the total km driven. Routes you have logged before fill in their distance automatically.</p>
+      </form>
+    </div>
+    <div id="trips-list"></div>
+  </section>
+
+  <!-- REPORT -->
+  <section class="panel" id="panel-report" role="tabpanel" aria-label="Report">
+    <div class="period-row">
+      <select id="period" aria-label="Report period">
+        <option value="week">This week</option>
+        <option value="lastweek">Last week</option>
+        <option value="month" selected>This month</option>
+        <option value="lastmonth">Last month</option>
+        <option value="all">All time</option>
+        <option value="custom">Custom range…</option>
+      </select>
+      <div class="range" id="custom-range" hidden>
+        <input type="date" id="range-from" aria-label="From date">
+        <input type="date" id="range-to" aria-label="To date">
+      </div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <h2>Hours by project</h2>
+    <div class="card" id="hours-by-project"></div>
+    <h2>Kilometres by project</h2>
+    <div class="card" id="km-by-project"></div>
+    <h2>Frequent routes</h2>
+    <div class="card" id="routes-card"></div>
+    <p class="hint" id="rate-note"></p>
+  </section>
+
+  <!-- DATA -->
+  <section class="panel" id="panel-data" role="tabpanel" aria-label="Data">
+    <h2>Settings</h2>
+    <div class="card">
+      <div class="rate-row">
+        <label style="flex:1">Reimbursement rate (€ per km)
+          <input type="number" id="rate" min="0" step="0.01">
+        </label>
+      </div>
+      <p class="hint">Used to calculate the money you get back for driving. Trip amounts everywhere use the current rate.</p>
+    </div>
+    <h2>Export</h2>
+    <div class="card stack">
+      <button class="btn" id="export-hours">Download hours (CSV)</button>
+      <button class="btn" id="export-trips">Download trips (CSV)</button>
+      <p class="hint">CSV files open directly in Excel or Google Sheets — handy for invoicing.</p>
+    </div>
+    <h2>Backup</h2>
+    <div class="card stack">
+      <button class="btn" id="backup">Download backup (JSON)</button>
+      <label class="btn filelabel" style="text-align:center">Restore from backup…
+        <input type="file" id="restore" accept="application/json,.json">
+      </label>
+      <p class="hint">All data lives only on this device, in this browser. Take a backup now and then, and use it to move your log to a new phone.</p>
+    </div>
+    <h2>Danger zone</h2>
+    <div class="card stack">
+      <button class="btn danger" id="wipe">Delete all data</button>
+    </div>
+  </section>
+</div>
+
+<nav aria-label="Sections">
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-panel="hours" id="tab-hours">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><line x1="12" y1="7.5" x2="12" y2="12"/><line x1="12" y1="12" x2="15.2" y2="13.8"/></svg>
+      Hours
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="trips" id="tab-trips">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></svg>
+      Trips
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="report" id="tab-report">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="20" x2="5" y2="12"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="19" y1="20" x2="19" y2="9"/></svg>
+      Report
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-panel="data" id="tab-data">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6"/><path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3"/></svg>
+      Data
+    </button>
+  </div>
+</nav>
+
+<datalist id="projects"></datalist>
+<datalist id="places"></datalist>
+
+<script>
+"use strict";
+const KEY = "worklog-v1";
+
+function load(){
+  try{
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if(d && Array.isArray(d.hours) && Array.isArray(d.trips)){
+      if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
+      return d;
+    }
+  }catch(e){}
+  return { version:1, rate:0.26, hours:[], trips:[] };
+}
+let db = load();
+function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
+
+const $ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+function todayISO(){
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function fromISO(s){ const [y,m,dd] = s.split("-").map(Number); return new Date(y, m-1, dd); }
+function toISO(d){
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fmtDate(iso){
+  return fromISO(iso).toLocaleDateString("en-GB", {weekday:"short", day:"numeric", month:"short", year:"numeric"});
+}
+function fmtH(h){
+  const whole = Math.floor(h), mins = Math.round((h - whole) * 60);
+  if(mins === 0) return whole + " h";
+  if(mins === 60) return (whole+1) + " h";
+  return whole + " h " + String(mins).padStart(2,"0") + " m";
+}
+function fmtKm(km){
+  return (Math.round(km*10)/10).toLocaleString("en-GB", {maximumFractionDigits:1}) + " km";
+}
+function fmtEur(v){
+  return v.toLocaleString("en-GB", {style:"currency", currency:"EUR"});
+}
+function duration(start, end){
+  const [sh,sm] = start.split(":").map(Number);
+  const [eh,em] = end.split(":").map(Number);
+  let mins = (eh*60+em) - (sh*60+sm);
+  if(mins <= 0) mins += 24*60;           // overnight shift
+  return Math.round(mins/60*100)/100;
+}
+
+/* ---------- tabs ---------- */
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b === btn ? "true" : "false"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    $("panel-" + btn.dataset.panel).classList.add("active");
+    if(btn.dataset.panel === "report") renderReport();
+    window.scrollTo(0,0);
+  });
+});
+
+/* ---------- shared render helpers ---------- */
+function refreshDatalists(){
+  const projects = new Set(), places = new Set();
+  db.hours.forEach(h => h.project && projects.add(h.project));
+  db.trips.forEach(t => { t.project && projects.add(t.project); places.add(t.from); places.add(t.to); });
+  $("projects").innerHTML = [...projects].sort().map(p => `<option value="${esc(p)}">`).join("");
+  $("places").innerHTML   = [...places].sort().map(p => `<option value="${esc(p)}">`).join("");
+}
+function refreshHeader(){
+  const t = todayISO();
+  $("hdate").textContent = fmtDate(t);
+  const th = db.hours.filter(h => h.date === t).reduce((a,h) => a + h.hours, 0);
+  const tk = db.trips.filter(x => x.date === t).reduce((a,x) => a + x.km, 0);
+  $("chip-hours").textContent = (th ? fmtH(th) : "0 h") + " today";
+  $("chip-km").textContent = (tk ? fmtKm(tk) : "0 km") + " today";
+}
+function groupByDate(items){
+  const map = new Map();
+  [...items].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .forEach(it => { (map.get(it.date) || map.set(it.date, []).get(it.date)).push(it); });
+  return map;
+}
+
+/* ---------- hours ---------- */
+let editingHour = null;
+
+function autoHours(){
+  const s = $("h-start").value, e = $("h-end").value;
+  if(s && e) $("h-hours").value = duration(s, e);
+}
+$("h-start").addEventListener("change", autoHours);
+$("h-end").addEventListener("change", autoHours);
+
+$("hours-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const entry = {
+    id: editingHour || uid(),
+    date: $("h-date").value,
+    project: $("h-project").value.trim(),
+    start: $("h-start").value || null,
+    end: $("h-end").value || null,
+    hours: parseFloat($("h-hours").value),
+    note: $("h-note").value.trim() || null
+  };
+  if(!entry.date || !entry.project || !(entry.hours > 0)) return;
+  if(editingHour){
+    const i = db.hours.findIndex(h => h.id === editingHour);
+    if(i >= 0) db.hours[i] = entry;
+  }else{
+    db.hours.push(entry);
+  }
+  save(); resetHourForm(); renderAll();
+});
+
+function resetHourForm(){
+  editingHour = null;
+  $("hours-form").reset();
+  $("h-date").value = todayISO();
+  $("h-submit").textContent = "Add hours";
+  $("h-cancel").hidden = true;
+}
+$("h-cancel").addEventListener("click", resetHourForm);
+
+function editHour(id){
+  const h = db.hours.find(x => x.id === id);
+  if(!h) return;
+  editingHour = id;
+  $("h-date").value = h.date; $("h-project").value = h.project;
+  $("h-start").value = h.start || ""; $("h-end").value = h.end || "";
+  $("h-hours").value = h.hours; $("h-note").value = h.note || "";
+  $("h-submit").textContent = "Save changes";
+  $("h-cancel").hidden = false;
+  $("tab-hours").click();
+  window.scrollTo({top:0});
+}
+function delHour(id){
+  const h = db.hours.find(x => x.id === id);
+  if(!h) return;
+  if(!confirm(`Delete ${fmtH(h.hours)} on “${h.project}” (${fmtDate(h.date)})?`)) return;
+  db.hours = db.hours.filter(x => x.id !== id);
+  if(editingHour === id) resetHourForm();
+  save(); renderAll();
+}
+
+function renderHours(){
+  const box = $("hours-list");
+  if(db.hours.length === 0){
+    box.innerHTML = `<div class="empty">No hours logged yet.<br>Add your first entry above — the project name will be remembered for next time.</div>`;
+    return;
+  }
+  let html = "";
+  for(const [date, items] of groupByDate(db.hours)){
+    const total = items.reduce((a,h) => a + h.hours, 0);
+    html += `<div class="day-group"><div class="day-head"><span>${esc(fmtDate(date))}</span><span class="day-total">${fmtH(total)}</span></div>`;
+    for(const h of items){
+      const times = h.start && h.end ? `${h.start}–${h.end}` : "";
+      html += `<div class="entry h"><div class="stripe"></div><div class="body">
+        <div class="top"><span class="title">${esc(h.project)}</span><span class="amount">${fmtH(h.hours)}</span></div>
+        ${times ? `<div class="sub">${esc(times)}</div>` : ""}
+        ${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}
+      </div>
+      <div class="ops">
+        <button class="iconbtn" data-edit-hour="${h.id}" aria-label="Edit entry" title="Edit">✎</button>
+        <button class="iconbtn del" data-del-hour="${h.id}" aria-label="Delete entry" title="Delete">✕</button>
+      </div></div>`;
+    }
+    html += `</div>`;
+  }
+  box.innerHTML = html;
+}
+
+/* ---------- trips ---------- */
+let editingTrip = null;
+
+function routeKey(from, to, rt){ return from.trim().toLowerCase() + "|" + to.trim().toLowerCase() + "|" + (rt ? 1 : 0); }
+function knownRoutes(){
+  const m = new Map();
+  [...db.trips].sort((a,b) => a.date.localeCompare(b.date)).forEach(t => m.set(routeKey(t.from, t.to, t.roundTrip), t.km));
+  return m;
+}
+function autoKm(){
+  if(editingTrip) return;
+  const from = $("t-from").value.trim(), to = $("t-to").value.trim();
+  if(!from || !to) return;
+  const km = knownRoutes().get(routeKey(from, to, $("t-round").checked));
+  if(km != null && !$("t-km").value) $("t-km").value = km;
+}
+$("t-from").addEventListener("change", autoKm);
+$("t-to").addEventListener("change", autoKm);
+$("t-round").addEventListener("change", autoKm);
+
+$("trip-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const entry = {
+    id: editingTrip || uid(),
+    date: $("t-date").value,
+    from: $("t-from").value.trim(),
+    to: $("t-to").value.trim(),
+    km: parseFloat($("t-km").value),
+    roundTrip: $("t-round").checked,
+    project: $("t-project").value.trim() || null,
+    note: $("t-note").value.trim() || null
+  };
+  if(!entry.date || !entry.from || !entry.to || !(entry.km > 0)) return;
+  if(editingTrip){
+    const i = db.trips.findIndex(t => t.id === editingTrip);
+    if(i >= 0) db.trips[i] = entry;
+  }else{
+    db.trips.push(entry);
+  }
+  save(); resetTripForm(); renderAll();
+});
+
+function resetTripForm(){
+  editingTrip = null;
+  $("trip-form").reset();
+  $("t-date").value = todayISO();
+  $("t-submit").textContent = "Add trip";
+  $("t-cancel").hidden = true;
+}
+$("t-cancel").addEventListener("click", resetTripForm);
+
+function editTrip(id){
+  const t = db.trips.find(x => x.id === id);
+  if(!t) return;
+  editingTrip = id;
+  $("t-date").value = t.date; $("t-from").value = t.from; $("t-to").value = t.to;
+  $("t-km").value = t.km; $("t-round").checked = !!t.roundTrip;
+  $("t-project").value = t.project || ""; $("t-note").value = t.note || "";
+  $("t-submit").textContent = "Save changes";
+  $("t-cancel").hidden = false;
+  $("tab-trips").click();
+  window.scrollTo({top:0});
+}
+function delTrip(id){
+  const t = db.trips.find(x => x.id === id);
+  if(!t) return;
+  if(!confirm(`Delete trip ${t.from} → ${t.to} (${fmtDate(t.date)})?`)) return;
+  db.trips = db.trips.filter(x => x.id !== id);
+  if(editingTrip === id) resetTripForm();
+  save(); renderAll();
+}
+
+function renderTrips(){
+  const box = $("trips-list");
+  if(db.trips.length === 0){
+    box.innerHTML = `<div class="empty">No trips logged yet.<br>Once you log a route, its distance fills in automatically next time.</div>`;
+    return;
+  }
+  let html = "";
+  for(const [date, items] of groupByDate(db.trips)){
+    const total = items.reduce((a,t) => a + t.km, 0);
+    html += `<div class="day-group"><div class="day-head"><span>${esc(fmtDate(date))}</span><span class="day-total">${fmtKm(total)} · ${fmtEur(total*db.rate)}</span></div>`;
+    for(const t of items){
+      const arrow = t.roundTrip ? " ⇄ " : " → ";
+      html += `<div class="entry t"><div class="stripe"></div><div class="body">
+        <div class="top"><span class="title">${esc(t.from)}${arrow}${esc(t.to)}</span><span class="amount">${fmtKm(t.km)}</span></div>
+        <div class="sub">${fmtEur(t.km*db.rate)}${t.project ? " · " + esc(t.project) : ""}</div>
+        ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
+      </div>
+      <div class="ops">
+        <button class="iconbtn" data-edit-trip="${t.id}" aria-label="Edit trip" title="Edit">✎</button>
+        <button class="iconbtn del" data-del-trip="${t.id}" aria-label="Delete trip" title="Delete">✕</button>
+      </div></div>`;
+    }
+    html += `</div>`;
+  }
+  box.innerHTML = html;
+}
+
+/* delegate edit/delete clicks */
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button");
+  if(!b) return;
+  if(b.dataset.editHour) editHour(b.dataset.editHour);
+  else if(b.dataset.delHour) delHour(b.dataset.delHour);
+  else if(b.dataset.editTrip) editTrip(b.dataset.editTrip);
+  else if(b.dataset.delTrip) delTrip(b.dataset.delTrip);
+});
+
+/* ---------- report ---------- */
+function mondayOf(d){
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = (x.getDay() + 6) % 7;          // Mon = 0
+  x.setDate(x.getDate() - day);
+  return x;
+}
+function periodRange(){
+  const now = new Date();
+  const p = $("period").value;
+  if(p === "week"){ const s = mondayOf(now); const e = new Date(s); e.setDate(e.getDate()+6); return [toISO(s), toISO(e)]; }
+  if(p === "lastweek"){ const s = mondayOf(now); s.setDate(s.getDate()-7); const e = new Date(s); e.setDate(e.getDate()+6); return [toISO(s), toISO(e)]; }
+  if(p === "month"){ return [toISO(new Date(now.getFullYear(), now.getMonth(), 1)), toISO(new Date(now.getFullYear(), now.getMonth()+1, 0))]; }
+  if(p === "lastmonth"){ return [toISO(new Date(now.getFullYear(), now.getMonth()-1, 1)), toISO(new Date(now.getFullYear(), now.getMonth(), 0))]; }
+  if(p === "custom"){ return [$("range-from").value || "0000-01-01", $("range-to").value || "9999-12-31"]; }
+  return ["0000-01-01", "9999-12-31"];
+}
+$("period").addEventListener("change", () => {
+  $("custom-range").hidden = $("period").value !== "custom";
+  renderReport();
+});
+$("range-from").addEventListener("change", renderReport);
+$("range-to").addEventListener("change", renderReport);
+
+function sumBy(items, keyFn, valFn){
+  const m = new Map();
+  items.forEach(it => { const k = keyFn(it); m.set(k, (m.get(k) || 0) + valFn(it)); });
+  return [...m.entries()].sort((a,b) => b[1] - a[1]);
+}
+function barList(rows, cls, valFmt){
+  if(rows.length === 0) return `<p class="hint" style="margin:0">Nothing in this period.</p>`;
+  const max = rows[0][1];
+  return rows.map(([name, v]) => `
+    <div class="bar-row">
+      <div class="bar-head"><span class="bl">${esc(name)}</span><span class="bv">${valFmt(v)}</span></div>
+      <div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(2, Math.round(v/max*100))}%"></div></div>
+    </div>`).join("");
+}
+
+function renderReport(){
+  const [from, to] = periodRange();
+  const hours = db.hours.filter(h => h.date >= from && h.date <= to);
+  const trips = db.trips.filter(t => t.date >= from && t.date <= to);
+
+  const totH = hours.reduce((a,h) => a + h.hours, 0);
+  const totK = trips.reduce((a,t) => a + t.km, 0);
+  const days = new Set([...hours.map(h => h.date), ...trips.map(t => t.date)]).size;
+
+  $("tiles").innerHTML = `
+    <div class="tile"><div class="k">Hours worked</div><div class="v">${totH ? fmtH(totH) : "0 h"}</div><div class="s">${hours.length} entr${hours.length === 1 ? "y" : "ies"}</div></div>
+    <div class="tile"><div class="k">Distance driven</div><div class="v">${fmtKm(totK)}</div><div class="s">${trips.length} trip${trips.length === 1 ? "" : "s"}</div></div>
+    <div class="tile"><div class="k">To be reimbursed</div><div class="v">${fmtEur(totK*db.rate)}</div><div class="s">at ${fmtEur(db.rate)}/km</div></div>
+    <div class="tile"><div class="k">Days active</div><div class="v">${days}</div><div class="s">${esc(from)} → ${esc(to)}</div></div>`;
+
+  $("hours-by-project").innerHTML = barList(sumBy(hours, h => h.project, h => h.hours), "h", fmtH);
+  $("km-by-project").innerHTML   = barList(sumBy(trips, t => t.project || "No project", t => t.km), "t", fmtKm);
+
+  const routes = sumBy(trips, t => t.from + (t.roundTrip ? " ⇄ " : " → ") + t.to, () => 1);
+  const kmByRoute = new Map(sumBy(trips, t => t.from + (t.roundTrip ? " ⇄ " : " → ") + t.to, t => t.km));
+  $("routes-card").innerHTML = routes.length === 0
+    ? `<p class="hint" style="margin:0">Nothing in this period.</p>`
+    : `<ul class="routes">` + routes.slice(0,8).map(([r,n]) =>
+        `<li><span class="rn">${esc(r)}</span><span class="rv">${n}× · ${fmtKm(kmByRoute.get(r) || 0)}</span></li>`).join("") + `</ul>`;
+
+  $("rate-note").textContent = `Reimbursement is calculated at the current rate (${fmtEur(db.rate)}/km) — change it in the Data tab.`;
+}
+
+/* ---------- data / settings ---------- */
+$("rate").addEventListener("change", () => {
+  const v = parseFloat($("rate").value);
+  if(isFinite(v) && v >= 0){ db.rate = v; save(); renderAll(); }
+});
+
+function download(name, text, type){
+  const blob = new Blob([text], {type});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function csvCell(v){
+  if(v == null) return "";
+  const s = String(v);
+  return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+$("export-hours").addEventListener("click", () => {
+  const rows = [["date","project","start","end","hours","note"]]
+    .concat([...db.hours].sort((a,b) => a.date.localeCompare(b.date)).map(h => [h.date, h.project, h.start, h.end, h.hours, h.note]));
+  download("worklog-hours.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
+});
+$("export-trips").addEventListener("click", () => {
+  const rows = [["date","from","to","round_trip","km","eur_at_current_rate","project","note"]]
+    .concat([...db.trips].sort((a,b) => a.date.localeCompare(b.date)).map(t =>
+      [t.date, t.from, t.to, t.roundTrip ? "yes" : "no", t.km, (t.km*db.rate).toFixed(2), t.project, t.note]));
+  download("worklog-trips.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
+});
+$("backup").addEventListener("click", () => {
+  download("worklog-backup-" + todayISO() + ".json", JSON.stringify(db, null, 2), "application/json");
+});
+$("restore").addEventListener("change", ev => {
+  const file = ev.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      const d = JSON.parse(reader.result);
+      if(!d || !Array.isArray(d.hours) || !Array.isArray(d.trips)) throw new Error("bad format");
+      if(!confirm(`Replace current data with this backup?\n(${d.hours.length} hour entries, ${d.trips.length} trips)`)) return;
+      if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
+      db = d; save(); renderAll();
+      alert("Backup restored.");
+    }catch(e){
+      alert("That file is not a valid Worklog backup.");
+    }
+    ev.target.value = "";
+  };
+  reader.readAsText(file);
+});
+$("wipe").addEventListener("click", () => {
+  if(!confirm("Delete ALL hours and trips from this device? This cannot be undone.")) return;
+  if(!confirm("Really delete everything? Consider downloading a backup first.")) return;
+  db = { version:1, rate: db.rate, hours: [], trips: [] };
+  save(); renderAll();
+});
+
+/* ---------- boot ---------- */
+function renderAll(){
+  refreshHeader();
+  refreshDatalists();
+  renderHours();
+  renderTrips();
+  renderReport();
+  $("rate").value = db.rate;
+}
+$("h-date").value = todayISO();
+$("t-date").value = todayISO();
+renderAll();
+
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>

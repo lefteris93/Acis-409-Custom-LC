@@ -1,0 +1,40 @@
+# Worklog — Hours & Mileage tracker
+
+A small personal app for tracking daily work hours per project and car trips
+(from → to, kilometres) so fuel reimbursement is easy to claim.
+
+It is a single-file progressive web app (PWA): no server, no account, no build
+step. All data is stored in the browser's local storage **on the device only**.
+
+## Features
+
+- **Hours** — log date, project, start/end times (duration is calculated
+  automatically, overnight shifts handled) or type the hours directly, plus a note.
+  Project names autocomplete from your history.
+- **Trips** — log date, from, to, km, optional round-trip flag, optional project
+  and note. Previously logged routes autofill their distance.
+- **Report** — pick a period (this/last week, this/last month, all time, custom
+  range) and see total hours, km, reimbursement in €, days active, hours and km
+  per project, and your most frequent routes.
+- **Data** — set the €/km reimbursement rate, export hours/trips as CSV (for
+  Excel or invoicing), download/restore a JSON backup, and wipe the device.
+
+## Using it on an Android phone
+
+1. Host this folder anywhere static (GitHub Pages, Netlify, a €0 static host) —
+   or simply open the file from any hosted URL you have.
+2. Open the URL in Chrome on the phone.
+3. Menu (⋮) → **Add to Home screen** → it installs like a regular app,
+   opens full-screen, and works offline (service worker caches everything).
+
+Because data is per-device, use **Data → Download backup** to move your log to
+a new phone, and restore it there.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html` | The whole app (markup, styles, logic) |
+| `manifest.webmanifest` | PWA manifest (name, icons, standalone display) |
+| `sw.js` | Service worker — offline cache |
+| `icons/` | App icons (192 / 512 px) |
