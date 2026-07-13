@@ -110,6 +110,12 @@ input::placeholder{color:var(--ink3)}
 .mic.listening{color:#fff;background:var(--danger);border-color:var(--danger)}
 .gps-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
 .gps-row .hint{margin:0}
+.paychip{
+  border:0;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;
+  cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.paychip.pending{background:var(--trip-soft);color:var(--trip-ink)}
+.paychip.paid{background:var(--accent-soft);color:var(--accent-ink)}
 .form-actions{display:flex;gap:8px;margin-top:12px}
 .btn{
   border:1px solid var(--line);border-radius:8px;background:var(--surface2);
@@ -284,14 +290,15 @@ nav{
           </label>
         </div>
         <div class="gps-row">
-          <button type="button" class="btn" id="gps-btn">Record trip with GPS</button>
+          <button type="button" class="btn" id="lookup-btn">Find distance</button>
+          <button type="button" class="btn" id="gps-btn">Record GPS trip</button>
           <span class="hint" id="gps-status"></span>
         </div>
         <div class="form-actions">
           <button type="submit" class="btn trip-primary" id="t-submit">Add trip</button>
           <button type="button" class="btn ghost" id="t-cancel" hidden>Cancel</button>
         </div>
-        <p class="hint">Enter the total km driven, or press “Record trip with GPS” when you set off and stop it when you arrive — the driven distance fills in by itself (keep the screen on while recording). Routes you have logged before fill in their distance automatically.</p>
+        <p class="hint">Three ways to get the km: type them; “Find distance” looks the route up on OpenStreetMap (needs internet); “Record GPS trip” measures while you drive — start when you set off, stop on arrival, keep the screen on. Routes you have logged before fill in by themselves.</p>
       </form>
     </div>
     <div id="trips-list"></div>
@@ -314,6 +321,7 @@ nav{
       </div>
     </div>
     <div class="tiles" id="tiles"></div>
+    <div id="mark-paid-wrap"></div>
     <h2>Hours by project</h2>
     <div class="card" id="hours-by-project"></div>
     <h2>Kilometres by project</h2>
@@ -392,16 +400,19 @@ nav{
 "use strict";
 const KEY = "worklog-v1";
 
+function normalize(d){
+  if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
+  if(typeof d.voiceLang !== "string") d.voiceLang = "el-GR";
+  if(!d.geo || typeof d.geo !== "object") d.geo = {};
+  d.trips.forEach(t => { if(typeof t.paid !== "boolean") t.paid = false; });
+  return d;
+}
 function load(){
   try{
     const d = JSON.parse(localStorage.getItem(KEY));
-    if(d && Array.isArray(d.hours) && Array.isArray(d.trips)){
-      if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
-      if(typeof d.voiceLang !== "string") d.voiceLang = "el-GR";
-      return d;
-    }
+    if(d && Array.isArray(d.hours) && Array.isArray(d.trips)) return normalize(d);
   }catch(e){}
-  return { version:1, rate:0.26, voiceLang:"el-GR", hours:[], trips:[] };
+  return { version:1, rate:0.26, voiceLang:"el-GR", geo:{}, hours:[], trips:[] };
 }
 let db = load();
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -587,6 +598,7 @@ $("t-round").addEventListener("change", autoKm);
 
 $("trip-form").addEventListener("submit", ev => {
   ev.preventDefault();
+  const prev = editingTrip ? db.trips.find(t => t.id === editingTrip) : null;
   const entry = {
     id: editingTrip || uid(),
     date: $("t-date").value,
@@ -594,6 +606,7 @@ $("trip-form").addEventListener("submit", ev => {
     to: $("t-to").value.trim(),
     km: parseFloat($("t-km").value),
     roundTrip: $("t-round").checked,
+    paid: prev ? !!prev.paid : false,
     project: $("t-project").value.trim() || null,
     note: $("t-note").value.trim() || null
   };
@@ -651,7 +664,7 @@ function renderTrips(){
       const arrow = t.roundTrip ? " ⇄ " : " → ";
       html += `<div class="entry t"><div class="stripe"></div><div class="body">
         <div class="top"><span class="title">${esc(t.from)}${arrow}${esc(t.to)}</span><span class="amount">${fmtKm(t.km)}</span></div>
-        <div class="sub">${fmtEur(t.km*db.rate)}${t.project ? " · " + esc(t.project) : ""}</div>
+        <div class="sub"><button class="paychip ${t.paid ? "paid" : "pending"}" data-pay="${t.id}" title="Tap to change">${t.paid ? "Charged" : "Pending"} ${fmtEur(t.km*db.rate)}</button>${t.project ? " · " + esc(t.project) : ""}</div>
         ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
       </div>
       <div class="ops">
@@ -672,6 +685,19 @@ document.addEventListener("click", ev => {
   else if(b.dataset.delHour) delHour(b.dataset.delHour);
   else if(b.dataset.editTrip) editTrip(b.dataset.editTrip);
   else if(b.dataset.delTrip) delTrip(b.dataset.delTrip);
+  else if(b.dataset.pay){
+    const t = db.trips.find(x => x.id === b.dataset.pay);
+    if(t){ t.paid = !t.paid; save(); renderAll(); }
+  }
+  else if(b.id === "mark-paid"){
+    const [from, to] = periodRange();
+    const pend = db.trips.filter(t => t.date >= from && t.date <= to && !t.paid);
+    if(pend.length === 0) return;
+    const eur = pend.reduce((a,t) => a + t.km, 0) * db.rate;
+    if(!confirm(`Mark ${pend.length} trip${pend.length === 1 ? "" : "s"} (${fmtEur(eur)}) as charged?`)) return;
+    pend.forEach(t => { t.paid = true; });
+    save(); renderAll();
+  }
 });
 
 /* ---------- report ---------- */
@@ -721,12 +747,18 @@ function renderReport(){
   const totH = hours.reduce((a,h) => a + h.hours, 0);
   const totK = trips.reduce((a,t) => a + t.km, 0);
   const days = new Set([...hours.map(h => h.date), ...trips.map(t => t.date)]).size;
+  const pendTrips = trips.filter(t => !t.paid);
+  const pendK = pendTrips.reduce((a,t) => a + t.km, 0);
+  const paidK = totK - pendK;
 
   $("tiles").innerHTML = `
-    <div class="tile"><div class="k">Hours worked</div><div class="v">${totH ? fmtH(totH) : "0 h"}</div><div class="s">${hours.length} entr${hours.length === 1 ? "y" : "ies"}</div></div>
+    <div class="tile"><div class="k">Hours worked</div><div class="v">${totH ? fmtH(totH) : "0 h"}</div><div class="s">${hours.length} entr${hours.length === 1 ? "y" : "ies"} · ${days} day${days === 1 ? "" : "s"}</div></div>
     <div class="tile"><div class="k">Distance driven</div><div class="v">${fmtKm(totK)}</div><div class="s">${trips.length} trip${trips.length === 1 ? "" : "s"}</div></div>
-    <div class="tile"><div class="k">To be reimbursed</div><div class="v">${fmtEur(totK*db.rate)}</div><div class="s">at ${fmtEur(db.rate)}/km</div></div>
-    <div class="tile"><div class="k">Days active</div><div class="v">${days}</div><div class="s">${esc(from)} → ${esc(to)}</div></div>`;
+    <div class="tile"><div class="k">Pending fuel money</div><div class="v">${fmtEur(pendK*db.rate)}</div><div class="s">${pendTrips.length} trip${pendTrips.length === 1 ? "" : "s"} not yet charged</div></div>
+    <div class="tile"><div class="k">Already charged</div><div class="v">${fmtEur(paidK*db.rate)}</div><div class="s">at ${fmtEur(db.rate)}/km</div></div>`;
+
+  $("mark-paid-wrap").innerHTML = pendTrips.length === 0 ? "" :
+    `<button class="btn" id="mark-paid" style="width:100%;margin-top:10px">Mark all ${pendTrips.length} pending trip${pendTrips.length === 1 ? "" : "s"} as charged (${fmtEur(pendK*db.rate)})</button>`;
 
   $("hours-by-project").innerHTML = barList(sumBy(hours, h => h.project, h => h.hours), "h", fmtH);
   $("km-by-project").innerHTML   = barList(sumBy(trips, t => t.project || "No project", t => t.km), "t", fmtKm);
@@ -738,7 +770,7 @@ function renderReport(){
     : `<ul class="routes">` + routes.slice(0,8).map(([r,n]) =>
         `<li><span class="rn">${esc(r)}</span><span class="rv">${n}× · ${fmtKm(kmByRoute.get(r) || 0)}</span></li>`).join("") + `</ul>`;
 
-  $("rate-note").textContent = `Reimbursement is calculated at the current rate (${fmtEur(db.rate)}/km) — change it in the Data tab.`;
+  $("rate-note").textContent = `Period ${from} → ${to}. Reimbursement is calculated at the current rate (${fmtEur(db.rate)}/km) — change it in the Data tab. Tap a trip's Pending/Charged chip in the Trips tab to change one trip.`;
 }
 
 /* ---------- data / settings ---------- */
@@ -772,9 +804,9 @@ $("export-hours").addEventListener("click", () => {
   download("worklog-hours.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("export-trips").addEventListener("click", () => {
-  const rows = [["date","from","to","round_trip","km","eur_at_current_rate","project","note"]]
+  const rows = [["date","from","to","round_trip","km","eur_at_current_rate","charged","project","note"]]
     .concat([...db.trips].sort((a,b) => a.date.localeCompare(b.date)).map(t =>
-      [t.date, t.from, t.to, t.roundTrip ? "yes" : "no", t.km, (t.km*db.rate).toFixed(2), t.project, t.note]));
+      [t.date, t.from, t.to, t.roundTrip ? "yes" : "no", t.km, (t.km*db.rate).toFixed(2), t.paid ? "yes" : "pending", t.project, t.note]));
   download("worklog-trips.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("backup").addEventListener("click", () => {
@@ -789,8 +821,7 @@ $("restore").addEventListener("change", ev => {
       const d = JSON.parse(reader.result);
       if(!d || !Array.isArray(d.hours) || !Array.isArray(d.trips)) throw new Error("bad format");
       if(!confirm(`Replace current data with this backup?\n(${d.hours.length} hour entries, ${d.trips.length} trips)`)) return;
-      if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
-      db = d; save(); renderAll();
+      db = normalize(d); save(); renderAll();
       alert("Backup restored.");
     }catch(e){
       alert("That file is not a valid Worklog backup.");
@@ -854,6 +885,54 @@ document.addEventListener("click", ev => {
 window.__speechResult = text => {                  // called back by the Android wrapper
   if(pendingMic){ pendingMic.value = text; pendingMic.dispatchEvent(new Event("change")); pendingMic = null; }
 };
+
+/* ---------- online distance lookup (OpenStreetMap: Nominatim + OSRM, no key) ---------- */
+async function geocode(name){
+  const key = name.trim().toLowerCase();
+  if(db.geo[key]) return db.geo[key];
+  const res = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=el&countrycodes=gr&q=" + encodeURIComponent(name));
+  if(!res.ok) throw new Error("geocoder unavailable");
+  const js = await res.json();
+  if(!js.length){
+    const e = new Error(`Could not find “${name}” on the map — try a fuller name (street and town).`);
+    e.friendly = true;
+    throw e;
+  }
+  const pt = [parseFloat(js[0].lon), parseFloat(js[0].lat)];
+  const keys = Object.keys(db.geo);
+  if(keys.length > 150) delete db.geo[keys[0]];   // keep the cache small
+  db.geo[key] = pt; save();
+  return pt;
+}
+$("lookup-btn").addEventListener("click", async () => {
+  const from = $("t-from").value.trim(), to = $("t-to").value.trim();
+  const st = $("gps-status");
+  if(!from || !to){ st.textContent = "Fill in From and To first."; return; }
+  $("lookup-btn").disabled = true;
+  st.textContent = "Looking up route…";
+  try{
+    const a = await geocode(from);
+    const b = await geocode(to);
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0]},${a[1]};${b[0]},${b[1]}?overview=false`);
+    if(!res.ok) throw new Error("routing service unavailable");
+    const js = await res.json();
+    if(!js.routes || !js.routes.length){
+      const e = new Error("No road route found between those places.");
+      e.friendly = true;
+      throw e;
+    }
+    let km = js.routes[0].distance / 1000;
+    if($("t-round").checked) km *= 2;
+    km = Math.round(km * 10) / 10;
+    $("t-km").value = km;
+    st.textContent = `${from} ${$("t-round").checked ? "⇄" : "→"} ${to}: ${fmtKm(km)} by road.`;
+  }catch(e){
+    st.textContent = e && e.friendly ? e.message
+      : "Lookup failed — it needs internet access, and it is blocked in the claude.ai preview (works in the APK or a self-hosted version).";
+  }finally{
+    $("lookup-btn").disabled = false;
+  }
+});
 
 /* ---------- GPS trip recorder ---------- */
 let gpsWatch = null, gpsLast = null, gpsMeters = 0;

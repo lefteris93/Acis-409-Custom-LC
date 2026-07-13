@@ -12,9 +12,13 @@ step. All data is stored in the browser's local storage **on the device only**.
   automatically, overnight shifts handled) or type the hours directly, plus a note.
   Project names autocomplete from your history.
 - **Trips** — log date, from, to, km, optional round-trip flag, optional project
-  and note. Previously logged routes autofill their distance, or press
-  **Record trip with GPS** when you set off and stop it on arrival — the app
-  measures the driven kilometres itself (no maps API or key needed).
+  and note. Three ways to get the distance: previously logged routes autofill;
+  **Find distance** looks up the driving route on OpenStreetMap
+  (Nominatim + OSRM, free, no API key — needs internet); or **Record GPS trip**
+  measures the kilometres while you drive.
+- **Charged / pending** — every trip carries a reimbursement status. Tap the
+  chip on a trip to flip it, or mark a whole period as charged from the
+  Report tab, which shows pending vs already-charged € separately.
 - **Voice input** — mic buttons on the text fields type what you say.
   Language is selectable in the Data tab (Ελληνικά by default, or English).
 - **Report** — pick a period (this/last week, this/last month, all time, custom
