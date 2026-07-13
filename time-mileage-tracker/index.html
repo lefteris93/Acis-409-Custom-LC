@@ -326,6 +326,7 @@ nav{
       <div class="acct-k">Still to charge</div>
       <div class="acct-v" id="balance-v">€0.00</div>
       <div class="acct-s" id="balance-s"></div>
+      <ul class="routes" id="proj-balances"></ul>
       <form id="pay-form">
         <div class="grid">
           <label>Date
@@ -333,6 +334,11 @@ nav{
           </label>
           <label>Amount (€)
             <input type="number" id="p-amount" min="0.01" step="0.01" placeholder="e.g. 50" required>
+          </label>
+          <label class="full">Project
+            <select id="p-project">
+              <option value="">— general (all projects) —</option>
+            </select>
           </label>
           <label class="full">Note
             <input type="text" id="p-note" placeholder="optional — e.g. June invoice" maxlength="120" autocomplete="off">
@@ -794,10 +800,33 @@ function renderReport(){
   $("balance-v").textContent = fmtEur(balance);
   $("balance-v").classList.toggle("due", balance > 0.005);
   $("balance-s").textContent = `All time: ${fmtEur(earnedAll)} earned from driving · ${fmtEur(chargedAll)} already charged`;
+
+  // per-project breakdown: trips earn into a project's bucket, tagged
+  // charges reduce it; untagged charges reduce the "General" bucket
+  const buckets = projectBalances();
+  const rows = [...buckets.entries()]
+    .filter(([, b]) => Math.abs(b.earned - b.charged) > 0.005 || b.earned > 0)
+    .sort((a, b) => (b[1].earned - b[1].charged) - (a[1].earned - a[1].charged));
+  $("proj-balances").innerHTML = rows.length < 2 ? "" :
+    rows.map(([name, b]) => {
+      const v = b.earned - b.charged;
+      return `<li><span class="rn">${esc(name)}</span><span class="rv">${fmtEur(v)} to charge</span></li>`;
+    }).join("");
+
+  // project dropdown for new charged amounts (keep the current choice)
+  const sel = $("p-project");
+  const selected = sel.value;
+  const projects = new Set();
+  db.trips.forEach(t => t.project && projects.add(t.project));
+  db.payments.forEach(p => p.project && projects.add(p.project));
+  sel.innerHTML = `<option value="">— general (all projects) —</option>` +
+    [...projects].sort().map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+  if([...projects].includes(selected)) sel.value = selected;
+
   $("pay-list").innerHTML = [...db.payments]
     .sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
     .slice(0, 8)
-    .map(p => `<li><span class="rn">${esc(fmtDate(p.date))}${p.note ? " · " + esc(p.note) : ""}</span>
+    .map(p => `<li><span class="rn">${esc(fmtDate(p.date))} · ${p.project ? esc(p.project) : "General"}${p.note ? " · " + esc(p.note) : ""}</span>
       <span class="rv">${fmtEur(p.amount)}<button class="iconbtn del del-pay" data-del-pay="${p.id}" aria-label="Delete amount" title="Delete">✕</button></span></li>`)
     .join("");
 
@@ -815,6 +844,17 @@ function renderReport(){
 }
 
 /* ---------- payments (charged amounts) ---------- */
+function projectBalances(){
+  const m = new Map();                                  // project -> {earned, charged}
+  const bucket = name => {
+    const k = name || "General";
+    if(!m.has(k)) m.set(k, { earned: 0, charged: 0 });
+    return m.get(k);
+  };
+  db.trips.forEach(t => { bucket(t.project).earned += t.km * db.rate; });
+  db.payments.forEach(p => { bucket(p.project).charged += p.amount; });
+  return m;
+}
 $("pay-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const amount = parseFloat($("p-amount").value);
@@ -823,6 +863,7 @@ $("pay-form").addEventListener("submit", ev => {
     id: uid(),
     date: $("p-date").value,
     amount: Math.round(amount * 100) / 100,
+    project: $("p-project").value || null,
     note: $("p-note").value.trim() || null
   });
   save();
@@ -831,8 +872,17 @@ $("pay-form").addEventListener("submit", ev => {
   renderAll();
 });
 $("p-full").addEventListener("click", () => {
-  const balance = db.trips.reduce((a,t) => a + t.km, 0) * db.rate
-                - db.payments.reduce((a,p) => a + p.amount, 0);
+  // with a project selected, fill that project's outstanding balance;
+  // otherwise the total across everything
+  const proj = $("p-project").value;
+  let balance;
+  if(proj){
+    const b = projectBalances().get(proj);
+    balance = b ? b.earned - b.charged : 0;
+  }else{
+    balance = db.trips.reduce((a,t) => a + t.km, 0) * db.rate
+            - db.payments.reduce((a,p) => a + p.amount, 0);
+  }
   if(balance > 0.005) $("p-amount").value = (Math.round(balance * 100) / 100).toFixed(2);
 });
 
@@ -873,8 +923,8 @@ $("export-trips").addEventListener("click", () => {
   download("worklog-trips.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("export-payments").addEventListener("click", () => {
-  const rows = [["date","amount_eur","note"]]
-    .concat([...db.payments].sort((a,b) => a.date.localeCompare(b.date)).map(p => [p.date, p.amount.toFixed(2), p.note]));
+  const rows = [["date","amount_eur","project","note"]]
+    .concat([...db.payments].sort((a,b) => a.date.localeCompare(b.date)).map(p => [p.date, p.amount.toFixed(2), p.project, p.note]));
   download("worklog-charged.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("backup").addEventListener("click", () => {
