@@ -12,7 +12,11 @@ step. All data is stored in the browser's local storage **on the device only**.
   automatically, overnight shifts handled) or type the hours directly, plus a note.
   Project names autocomplete from your history.
 - **Trips** — log date, from, to, km, optional round-trip flag, optional project
-  and note. Previously logged routes autofill their distance.
+  and note. Previously logged routes autofill their distance, or press
+  **Record trip with GPS** when you set off and stop it on arrival — the app
+  measures the driven kilometres itself (no maps API or key needed).
+- **Voice input** — mic buttons on the text fields type what you say.
+  Language is selectable in the Data tab (Ελληνικά by default, or English).
 - **Report** — pick a period (this/last week, this/last month, all time, custom
   range) and see total hours, km, reimbursement in €, days active, hours and km
   per project, and your most frequent routes.
@@ -30,6 +34,13 @@ step. All data is stored in the browser's local storage **on the device only**.
 Because data is per-device, use **Data → Download backup** to move your log to
 a new phone, and restore it there.
 
+## Building a real APK
+
+The `android/` folder contains a minimal wrapper project that packages the
+same `index.html` into an installable APK, adding native speech recognition
+(Greek included), location permission handling, and saving exports to the
+phone's Downloads folder. See [`android/README.md`](android/README.md).
+
 ## Files
 
 | File | Purpose |
@@ -38,3 +49,4 @@ a new phone, and restore it there.
 | `manifest.webmanifest` | PWA manifest (name, icons, standalone display) |
 | `sw.js` | Service worker — offline cache |
 | `icons/` | App icons (192 / 512 px) |
+| `android/` | Android Studio project that wraps the app into an APK |

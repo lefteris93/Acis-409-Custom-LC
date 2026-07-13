@@ -100,6 +100,16 @@ input[type=date],input[type=time],input[type=number],input[type=text],select{
 input::placeholder{color:var(--ink3)}
 .check{flex-direction:row;align-items:center;gap:8px;min-height:42px;font-size:14px;color:var(--ink)}
 .check input{width:18px;height:18px;accent-color:var(--accent);min-height:0}
+.vrow{display:flex;gap:6px}
+.vrow input{flex:1}
+.mic{
+  flex:none;width:42px;min-height:42px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface2);cursor:pointer;display:grid;place-items:center;color:var(--ink2);padding:0;
+}
+.mic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mic.listening{color:#fff;background:var(--danger);border-color:var(--danger)}
+.gps-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.gps-row .hint{margin:0}
 .form-actions{display:flex;gap:8px;margin-top:12px}
 .btn{
   border:1px solid var(--line);border-radius:8px;background:var(--surface2);
@@ -273,11 +283,15 @@ nav{
             <input type="text" id="t-note" placeholder="optional" maxlength="200" autocomplete="off">
           </label>
         </div>
+        <div class="gps-row">
+          <button type="button" class="btn" id="gps-btn">Record trip with GPS</button>
+          <span class="hint" id="gps-status"></span>
+        </div>
         <div class="form-actions">
           <button type="submit" class="btn trip-primary" id="t-submit">Add trip</button>
           <button type="button" class="btn ghost" id="t-cancel" hidden>Cancel</button>
         </div>
-        <p class="hint">Enter the total km driven. Routes you have logged before fill in their distance automatically.</p>
+        <p class="hint">Enter the total km driven, or press “Record trip with GPS” when you set off and stop it when you arrive — the driven distance fills in by itself (keep the screen on while recording). Routes you have logged before fill in their distance automatically.</p>
       </form>
     </div>
     <div id="trips-list"></div>
@@ -319,6 +333,15 @@ nav{
         </label>
       </div>
       <p class="hint">Used to calculate the money you get back for driving. Trip amounts everywhere use the current rate.</p>
+      <div class="rate-row" style="margin-top:12px">
+        <label style="flex:1">Voice input language
+          <select id="voice-lang">
+            <option value="el-GR">Ελληνικά</option>
+            <option value="en-US">English</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">The microphone buttons next to text fields type what you say, in this language.</p>
     </div>
     <h2>Export</h2>
     <div class="card stack">
@@ -374,10 +397,11 @@ function load(){
     const d = JSON.parse(localStorage.getItem(KEY));
     if(d && Array.isArray(d.hours) && Array.isArray(d.trips)){
       if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
+      if(typeof d.voiceLang !== "string") d.voiceLang = "el-GR";
       return d;
     }
   }catch(e){}
-  return { version:1, rate:0.26, hours:[], trips:[] };
+  return { version:1, rate:0.26, voiceLang:"el-GR", hours:[], trips:[] };
 }
 let db = load();
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -724,6 +748,11 @@ $("rate").addEventListener("change", () => {
 });
 
 function download(name, text, type){
+  if(window.AndroidBridge && window.AndroidBridge.saveFile){
+    // inside the Android wrapper app: hand the file to native code (saved to Downloads)
+    window.AndroidBridge.saveFile(name, type, btoa(unescape(encodeURIComponent(text))));
+    return;
+  }
   const blob = new Blob([text], {type});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -777,6 +806,103 @@ $("wipe").addEventListener("click", () => {
   save(); renderAll();
 });
 
+/* ---------- voice input ---------- */
+$("voice-lang").addEventListener("change", () => { db.voiceLang = $("voice-lang").value; save(); });
+
+const MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>';
+["h-project","h-note","t-from","t-to","t-project","t-note"].forEach(id => {
+  const input = $(id);
+  const wrap = document.createElement("div");
+  wrap.className = "vrow";
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "mic"; btn.dataset.mic = id;
+  btn.setAttribute("aria-label", "Voice input");
+  btn.innerHTML = MIC_SVG;
+  wrap.appendChild(btn);
+});
+
+const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let pendingMic = null, activeRec = null;
+document.addEventListener("click", ev => {
+  const btn = ev.target.closest(".mic");
+  if(!btn) return;
+  const input = $(btn.dataset.mic);
+  if(window.AndroidSpeech){                       // native recognizer in the wrapper app
+    pendingMic = input;
+    window.AndroidSpeech.start(db.voiceLang);
+    return;
+  }
+  if(!SRec){ alert("Voice input needs Chrome, or the Worklog Android app."); return; }
+  if(activeRec){ activeRec.abort(); return; }
+  const r = new SRec();
+  activeRec = r;
+  r.lang = db.voiceLang; r.interimResults = false; r.maxAlternatives = 1;
+  btn.classList.add("listening");
+  r.onresult = e => {
+    input.value = e.results[0][0].transcript;
+    input.dispatchEvent(new Event("change"));
+  };
+  r.onend = () => { btn.classList.remove("listening"); activeRec = null; };
+  r.onerror = e => {
+    btn.classList.remove("listening"); activeRec = null;
+    if(e.error === "not-allowed") alert("Microphone access was blocked — allow it in the browser settings.");
+  };
+  r.start();
+});
+window.__speechResult = text => {                  // called back by the Android wrapper
+  if(pendingMic){ pendingMic.value = text; pendingMic.dispatchEvent(new Event("change")); pendingMic = null; }
+};
+
+/* ---------- GPS trip recorder ---------- */
+let gpsWatch = null, gpsLast = null, gpsMeters = 0;
+function haversine(a, b){
+  const R = 6371000, rad = x => x * Math.PI / 180;
+  const dLat = rad(b.latitude - a.latitude), dLon = rad(b.longitude - a.longitude);
+  const s = Math.sin(dLat/2)**2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+function gpsStop(fill){
+  if(gpsWatch != null) navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch = null; gpsLast = null;
+  $("gps-btn").textContent = "Record trip with GPS";
+  if(fill){
+    const km = Math.round(gpsMeters/100)/10;
+    if(km > 0){
+      $("t-km").value = km;
+      $("gps-status").textContent = `Recorded ${fmtKm(km)} — filled in below.`;
+    }else{
+      $("gps-status").textContent = "No movement recorded.";
+    }
+  }
+}
+$("gps-btn").addEventListener("click", () => {
+  if(gpsWatch != null){ gpsStop(true); return; }
+  if(!navigator.geolocation){ $("gps-status").textContent = "GPS is not available in this browser."; return; }
+  gpsMeters = 0;
+  $("gps-status").textContent = "Waiting for GPS signal…";
+  $("gps-btn").textContent = "Stop recording";
+  gpsWatch = navigator.geolocation.watchPosition(pos => {
+    const c = pos.coords;
+    if(c.accuracy > 60) return;                              // ignore poor fixes
+    if(gpsLast){
+      const d = haversine(gpsLast, c);
+      const dt = (pos.timestamp - gpsLast.ts) / 1000;
+      const kmh = dt > 0 ? d / dt * 3.6 : 0;
+      if(d <= Math.max(12, c.accuracy)) return;              // stationary: keep anchor, avoid drift
+      if(kmh < 180) gpsMeters += d;                          // implausible jumps move the anchor only
+    }
+    gpsLast = { latitude: c.latitude, longitude: c.longitude, ts: pos.timestamp };
+    $("gps-status").textContent = "Recording… " + fmtKm(gpsMeters/1000);
+  }, err => {
+    gpsStop(false);
+    $("gps-status").textContent = err.code === 1
+      ? "Location permission was denied — allow it and try again."
+      : "GPS error — try again with a clear view of the sky.";
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+});
+
 /* ---------- boot ---------- */
 function renderAll(){
   refreshHeader();
@@ -785,6 +911,7 @@ function renderAll(){
   renderTrips();
   renderReport();
   $("rate").value = db.rate;
+  $("voice-lang").value = db.voiceLang;
 }
 $("h-date").value = todayISO();
 $("t-date").value = todayISO();
