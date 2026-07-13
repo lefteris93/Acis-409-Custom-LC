@@ -110,12 +110,12 @@ input::placeholder{color:var(--ink3)}
 .mic.listening{color:#fff;background:var(--danger);border-color:var(--danger)}
 .gps-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
 .gps-row .hint{margin:0}
-.paychip{
-  border:0;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;
-  cursor:pointer;font-variant-numeric:tabular-nums;
-}
-.paychip.pending{background:var(--trip-soft);color:var(--trip-ink)}
-.paychip.paid{background:var(--accent-soft);color:var(--accent-ink)}
+.acct-k{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2)}
+.acct-v{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em;margin:2px 0}
+.acct-v.due{color:var(--trip-ink)}
+.acct-s{font-size:12px;color:var(--ink3);margin-bottom:12px}
+#pay-list{margin-top:12px}
+#pay-list .del-pay{margin-left:8px}
 .form-actions{display:flex;gap:8px;margin-top:12px}
 .btn{
   border:1px solid var(--line);border-radius:8px;background:var(--surface2);
@@ -321,7 +321,30 @@ nav{
       </div>
     </div>
     <div class="tiles" id="tiles"></div>
-    <div id="mark-paid-wrap"></div>
+    <h2>Fuel money account</h2>
+    <div class="card">
+      <div class="acct-k">Still to charge</div>
+      <div class="acct-v" id="balance-v">€0.00</div>
+      <div class="acct-s" id="balance-s"></div>
+      <form id="pay-form">
+        <div class="grid">
+          <label>Date
+            <input type="date" id="p-date" required>
+          </label>
+          <label>Amount (€)
+            <input type="number" id="p-amount" min="0.01" step="0.01" placeholder="e.g. 50" required>
+          </label>
+          <label class="full">Note
+            <input type="text" id="p-note" placeholder="optional — e.g. June invoice" maxlength="120" autocomplete="off">
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">Add charged amount</button>
+          <button type="button" class="btn ghost" id="p-full">Fill full balance</button>
+        </div>
+      </form>
+      <ul class="routes" id="pay-list"></ul>
+    </div>
     <h2>Hours by project</h2>
     <div class="card" id="hours-by-project"></div>
     <h2>Kilometres by project</h2>
@@ -355,6 +378,7 @@ nav{
     <div class="card stack">
       <button class="btn" id="export-hours">Download hours (CSV)</button>
       <button class="btn" id="export-trips">Download trips (CSV)</button>
+      <button class="btn" id="export-payments">Download charged amounts (CSV)</button>
       <p class="hint">CSV files open directly in Excel or Google Sheets — handy for invoicing.</p>
     </div>
     <h2>Backup</h2>
@@ -404,7 +428,22 @@ function normalize(d){
   if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
   if(typeof d.voiceLang !== "string") d.voiceLang = "el-GR";
   if(!d.geo || typeof d.geo !== "object") d.geo = {};
-  d.trips.forEach(t => { if(typeof t.paid !== "boolean") t.paid = false; });
+  if(!Array.isArray(d.payments)){
+    d.payments = [];
+    // older versions had a yes/no charged flag per trip — carry its value
+    // over as one opening payment so the balance stays correct
+    const paidKm = d.trips.reduce((a,t) => a + (t.paid ? t.km : 0), 0);
+    if(paidKm > 0){
+      d.payments.push({
+        id: "migr" + Date.now().toString(36),
+        date: todayISO(),
+        amount: Math.round(paidKm * d.rate * 100) / 100,
+        note: "Trips already charged before this update"
+      });
+    }
+  }
+  d.payments = d.payments.filter(p => typeof p.amount === "number" && isFinite(p.amount));
+  d.trips.forEach(t => { delete t.paid; });
   return d;
 }
 function load(){
@@ -412,7 +451,7 @@ function load(){
     const d = JSON.parse(localStorage.getItem(KEY));
     if(d && Array.isArray(d.hours) && Array.isArray(d.trips)) return normalize(d);
   }catch(e){}
-  return { version:1, rate:0.26, voiceLang:"el-GR", geo:{}, hours:[], trips:[] };
+  return { version:1, rate:0.26, voiceLang:"el-GR", geo:{}, hours:[], trips:[], payments:[] };
 }
 let db = load();
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -598,7 +637,6 @@ $("t-round").addEventListener("change", autoKm);
 
 $("trip-form").addEventListener("submit", ev => {
   ev.preventDefault();
-  const prev = editingTrip ? db.trips.find(t => t.id === editingTrip) : null;
   const entry = {
     id: editingTrip || uid(),
     date: $("t-date").value,
@@ -606,7 +644,6 @@ $("trip-form").addEventListener("submit", ev => {
     to: $("t-to").value.trim(),
     km: parseFloat($("t-km").value),
     roundTrip: $("t-round").checked,
-    paid: prev ? !!prev.paid : false,
     project: $("t-project").value.trim() || null,
     note: $("t-note").value.trim() || null
   };
@@ -664,7 +701,7 @@ function renderTrips(){
       const arrow = t.roundTrip ? " ⇄ " : " → ";
       html += `<div class="entry t"><div class="stripe"></div><div class="body">
         <div class="top"><span class="title">${esc(t.from)}${arrow}${esc(t.to)}</span><span class="amount">${fmtKm(t.km)}</span></div>
-        <div class="sub"><button class="paychip ${t.paid ? "paid" : "pending"}" data-pay="${t.id}" title="Tap to change">${t.paid ? "Charged" : "Pending"} ${fmtEur(t.km*db.rate)}</button>${t.project ? " · " + esc(t.project) : ""}</div>
+        <div class="sub">${fmtEur(t.km*db.rate)}${t.project ? " · " + esc(t.project) : ""}</div>
         ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
       </div>
       <div class="ops">
@@ -685,17 +722,11 @@ document.addEventListener("click", ev => {
   else if(b.dataset.delHour) delHour(b.dataset.delHour);
   else if(b.dataset.editTrip) editTrip(b.dataset.editTrip);
   else if(b.dataset.delTrip) delTrip(b.dataset.delTrip);
-  else if(b.dataset.pay){
-    const t = db.trips.find(x => x.id === b.dataset.pay);
-    if(t){ t.paid = !t.paid; save(); renderAll(); }
-  }
-  else if(b.id === "mark-paid"){
-    const [from, to] = periodRange();
-    const pend = db.trips.filter(t => t.date >= from && t.date <= to && !t.paid);
-    if(pend.length === 0) return;
-    const eur = pend.reduce((a,t) => a + t.km, 0) * db.rate;
-    if(!confirm(`Mark ${pend.length} trip${pend.length === 1 ? "" : "s"} (${fmtEur(eur)}) as charged?`)) return;
-    pend.forEach(t => { t.paid = true; });
+  else if(b.dataset.delPay){
+    const p = db.payments.find(x => x.id === b.dataset.delPay);
+    if(!p) return;
+    if(!confirm(`Delete charged amount ${fmtEur(p.amount)} (${fmtDate(p.date)})?`)) return;
+    db.payments = db.payments.filter(x => x.id !== b.dataset.delPay);
     save(); renderAll();
   }
 });
@@ -744,21 +775,31 @@ function renderReport(){
   const hours = db.hours.filter(h => h.date >= from && h.date <= to);
   const trips = db.trips.filter(t => t.date >= from && t.date <= to);
 
+  const payments = db.payments.filter(p => p.date >= from && p.date <= to);
   const totH = hours.reduce((a,h) => a + h.hours, 0);
   const totK = trips.reduce((a,t) => a + t.km, 0);
   const days = new Set([...hours.map(h => h.date), ...trips.map(t => t.date)]).size;
-  const pendTrips = trips.filter(t => !t.paid);
-  const pendK = pendTrips.reduce((a,t) => a + t.km, 0);
-  const paidK = totK - pendK;
+  const recvPeriod = payments.reduce((a,p) => a + p.amount, 0);
 
   $("tiles").innerHTML = `
     <div class="tile"><div class="k">Hours worked</div><div class="v">${totH ? fmtH(totH) : "0 h"}</div><div class="s">${hours.length} entr${hours.length === 1 ? "y" : "ies"} · ${days} day${days === 1 ? "" : "s"}</div></div>
     <div class="tile"><div class="k">Distance driven</div><div class="v">${fmtKm(totK)}</div><div class="s">${trips.length} trip${trips.length === 1 ? "" : "s"}</div></div>
-    <div class="tile"><div class="k">Pending fuel money</div><div class="v">${fmtEur(pendK*db.rate)}</div><div class="s">${pendTrips.length} trip${pendTrips.length === 1 ? "" : "s"} not yet charged</div></div>
-    <div class="tile"><div class="k">Already charged</div><div class="v">${fmtEur(paidK*db.rate)}</div><div class="s">at ${fmtEur(db.rate)}/km</div></div>`;
+    <div class="tile"><div class="k">Fuel money earned</div><div class="v">${fmtEur(totK*db.rate)}</div><div class="s">at ${fmtEur(db.rate)}/km</div></div>
+    <div class="tile"><div class="k">Charged in period</div><div class="v">${fmtEur(recvPeriod)}</div><div class="s">${payments.length} amount${payments.length === 1 ? "" : "s"} recorded</div></div>`;
 
-  $("mark-paid-wrap").innerHTML = pendTrips.length === 0 ? "" :
-    `<button class="btn" id="mark-paid" style="width:100%;margin-top:10px">Mark all ${pendTrips.length} pending trip${pendTrips.length === 1 ? "" : "s"} as charged (${fmtEur(pendK*db.rate)})</button>`;
+  // the account balance is all-time on purpose — partial charges cross months
+  const earnedAll = db.trips.reduce((a,t) => a + t.km, 0) * db.rate;
+  const chargedAll = db.payments.reduce((a,p) => a + p.amount, 0);
+  const balance = earnedAll - chargedAll;
+  $("balance-v").textContent = fmtEur(balance);
+  $("balance-v").classList.toggle("due", balance > 0.005);
+  $("balance-s").textContent = `All time: ${fmtEur(earnedAll)} earned from driving · ${fmtEur(chargedAll)} already charged`;
+  $("pay-list").innerHTML = [...db.payments]
+    .sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .slice(0, 8)
+    .map(p => `<li><span class="rn">${esc(fmtDate(p.date))}${p.note ? " · " + esc(p.note) : ""}</span>
+      <span class="rv">${fmtEur(p.amount)}<button class="iconbtn del del-pay" data-del-pay="${p.id}" aria-label="Delete amount" title="Delete">✕</button></span></li>`)
+    .join("");
 
   $("hours-by-project").innerHTML = barList(sumBy(hours, h => h.project, h => h.hours), "h", fmtH);
   $("km-by-project").innerHTML   = barList(sumBy(trips, t => t.project || "No project", t => t.km), "t", fmtKm);
@@ -770,8 +811,30 @@ function renderReport(){
     : `<ul class="routes">` + routes.slice(0,8).map(([r,n]) =>
         `<li><span class="rn">${esc(r)}</span><span class="rv">${n}× · ${fmtKm(kmByRoute.get(r) || 0)}</span></li>`).join("") + `</ul>`;
 
-  $("rate-note").textContent = `Period ${from} → ${to}. Reimbursement is calculated at the current rate (${fmtEur(db.rate)}/km) — change it in the Data tab. Tap a trip's Pending/Charged chip in the Trips tab to change one trip.`;
+  $("rate-note").textContent = `Period ${from} → ${to}. Fuel money is calculated at the current rate (${fmtEur(db.rate)}/km) — change it in the Data tab. “Still to charge” is your running balance across all time: it goes up as you drive and down when you add a charged amount, so partial charges (e.g. €50 of €80) work naturally.`;
 }
+
+/* ---------- payments (charged amounts) ---------- */
+$("pay-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const amount = parseFloat($("p-amount").value);
+  if(!$("p-date").value || !(amount > 0)) return;
+  db.payments.push({
+    id: uid(),
+    date: $("p-date").value,
+    amount: Math.round(amount * 100) / 100,
+    note: $("p-note").value.trim() || null
+  });
+  save();
+  $("pay-form").reset();
+  $("p-date").value = todayISO();
+  renderAll();
+});
+$("p-full").addEventListener("click", () => {
+  const balance = db.trips.reduce((a,t) => a + t.km, 0) * db.rate
+                - db.payments.reduce((a,p) => a + p.amount, 0);
+  if(balance > 0.005) $("p-amount").value = (Math.round(balance * 100) / 100).toFixed(2);
+});
 
 /* ---------- data / settings ---------- */
 $("rate").addEventListener("change", () => {
@@ -804,10 +867,15 @@ $("export-hours").addEventListener("click", () => {
   download("worklog-hours.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("export-trips").addEventListener("click", () => {
-  const rows = [["date","from","to","round_trip","km","eur_at_current_rate","charged","project","note"]]
+  const rows = [["date","from","to","round_trip","km","eur_at_current_rate","project","note"]]
     .concat([...db.trips].sort((a,b) => a.date.localeCompare(b.date)).map(t =>
-      [t.date, t.from, t.to, t.roundTrip ? "yes" : "no", t.km, (t.km*db.rate).toFixed(2), t.paid ? "yes" : "pending", t.project, t.note]));
+      [t.date, t.from, t.to, t.roundTrip ? "yes" : "no", t.km, (t.km*db.rate).toFixed(2), t.project, t.note]));
   download("worklog-trips.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
+});
+$("export-payments").addEventListener("click", () => {
+  const rows = [["date","amount_eur","note"]]
+    .concat([...db.payments].sort((a,b) => a.date.localeCompare(b.date)).map(p => [p.date, p.amount.toFixed(2), p.note]));
+  download("worklog-charged.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("backup").addEventListener("click", () => {
   download("worklog-backup-" + todayISO() + ".json", JSON.stringify(db, null, 2), "application/json");
@@ -833,7 +901,7 @@ $("restore").addEventListener("change", ev => {
 $("wipe").addEventListener("click", () => {
   if(!confirm("Delete ALL hours and trips from this device? This cannot be undone.")) return;
   if(!confirm("Really delete everything? Consider downloading a backup first.")) return;
-  db = { version:1, rate: db.rate, hours: [], trips: [] };
+  db = { version:1, rate: db.rate, voiceLang: db.voiceLang, geo:{}, hours: [], trips: [], payments: [] };
   save(); renderAll();
 });
 
@@ -994,6 +1062,7 @@ function renderAll(){
 }
 $("h-date").value = todayISO();
 $("t-date").value = todayISO();
+$("p-date").value = todayISO();
 renderAll();
 
 if("serviceWorker" in navigator){
