@@ -11,13 +11,29 @@ android {
         applicationId = "gr.worklog.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    // A fixed signing key so every build (local or CI) is signed identically,
+    // which lets a new APK install over an older one instead of failing with
+    // "App not installed". This is only a debug/personal key, not a Play key.
+    signingConfigs {
+        create("shared") {
+            storeFile = file("worklog.keystore")
+            storePassword = "worklog123"
+            keyAlias = "worklog"
+            keyPassword = "worklog123"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
 
