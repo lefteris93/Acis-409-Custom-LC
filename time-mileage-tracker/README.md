@@ -8,9 +8,17 @@ step. All data is stored in the browser's local storage **on the device only**.
 
 ## Features
 
-- **Hours** — log date, project, start/end times (duration is calculated
-  automatically, overnight shifts handled) or type the hours directly, plus a note.
-  Project names autocomplete from your history.
+- **Service days (Hours)** — log a day on a vessel/job: date, vessel, service
+  ref, invoice number, PAID/UNPAID, daily-rate type (Greece/Abroad/None) and
+  Start/End. The app mirrors the *Service Engineers* spreadsheet exactly:
+  splits the day into **normal hours** (inside the configurable 09:30–17:30
+  window, covered by the daily rate) and **overtime**, prices overtime by
+  weekday / Saturday / Sunday-or-holiday, adds the daily rate and a €50
+  once-per-ref project fee, and shows the day's invoice total live. Rates and
+  the Greek public-holiday list are editable in the Data tab.
+- **Excel export** — one tap produces a real `.xlsx` with the same four sheets
+  as your spreadsheet (Service Engineer Details, Data Entry, Summary, Summary
+  Pivot), generated entirely offline.
 - **Trips** — log date, from, to, km, optional round-trip flag, optional project
   and note. Three ways to get the distance: previously logged routes autofill;
   **Find distance** looks up the driving route on OpenStreetMap

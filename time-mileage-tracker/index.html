@@ -110,6 +110,22 @@ input::placeholder{color:var(--ink3)}
 .mic.listening{color:#fff;background:var(--danger);border-color:var(--danger)}
 .gps-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
 .gps-row .hint{margin:0}
+.calc-preview{
+  margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--surface2);
+  border:1px solid var(--line);font-size:13px;line-height:1.7;
+}
+.calc-preview .cp-row{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.calc-preview .cp-total{font-weight:700;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.calc-preview .cp-total .cp-v{color:var(--accent-ink)}
+.entry .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.tag{
+  font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;
+  background:var(--surface2);color:var(--ink2);border:1px solid var(--line);
+  font-variant-numeric:tabular-nums;
+}
+.tag.paid{background:var(--accent-soft);color:var(--accent-ink);border-color:transparent}
+.tag.unpaid{background:var(--trip-soft);color:var(--trip-ink);border-color:transparent}
+.hrs-help{font-size:12px;color:var(--ink3);margin:4px 2px 0}
 .acct-k{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2)}
 .acct-v{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em;margin:2px 0}
 .acct-v.due{color:var(--trip-ink)}
@@ -228,16 +244,29 @@ nav{
     </div>
   </header>
 
-  <!-- HOURS -->
-  <section class="panel active" id="panel-hours" role="tabpanel" aria-label="Hours">
+  <!-- HOURS / SERVICE DAYS -->
+  <section class="panel active" id="panel-hours" role="tabpanel" aria-label="Service days">
     <div class="card">
       <form id="hours-form">
         <div class="grid">
           <label>Date
             <input type="date" id="h-date" required>
           </label>
-          <label class="full">Project
-            <input type="text" id="h-project" list="projects" placeholder="e.g. Server maintenance" required maxlength="80" autocomplete="off">
+          <label>Daily rate
+            <select id="h-dr">
+              <option value="NONE">No daily rate</option>
+              <option value="GREECE">Greece</option>
+              <option value="ABROAD">Abroad</option>
+            </select>
+          </label>
+          <label class="full">Vessel / job
+            <input type="text" id="h-vessel" list="vessels" placeholder="e.g. Atlantic Reefer" maxlength="80" autocomplete="off">
+          </label>
+          <label>Service ref
+            <input type="text" id="h-ref" list="refs" placeholder="e.g. SER/1049/25" maxlength="60" autocomplete="off">
+          </label>
+          <label>Invoice no.
+            <input type="text" id="h-invoice" placeholder="optional" maxlength="40" autocomplete="off">
           </label>
           <label>Start
             <input type="time" id="h-start">
@@ -245,18 +274,25 @@ nav{
           <label>End
             <input type="time" id="h-end">
           </label>
-          <label>Hours
-            <input type="number" id="h-hours" min="0.05" max="24" step="0.05" placeholder="e.g. 3.5" required>
+          <label>Status
+            <select id="h-status">
+              <option value="UNPAID">Unpaid</option>
+              <option value="PAID">Paid</option>
+            </select>
           </label>
-          <label>Note
+          <label>Hours (manual)
+            <input type="number" id="h-hours" min="0" max="24" step="0.05" placeholder="auto from times">
+          </label>
+          <label class="full">Note
             <input type="text" id="h-note" placeholder="optional" maxlength="200" autocomplete="off">
           </label>
         </div>
+        <div class="calc-preview" id="h-preview" hidden></div>
         <div class="form-actions">
-          <button type="submit" class="btn primary" id="h-submit">Add hours</button>
+          <button type="submit" class="btn primary" id="h-submit">Add day</button>
           <button type="button" class="btn ghost" id="h-cancel" hidden>Cancel</button>
         </div>
-        <p class="hint">Fill start and end and the hours are calculated for you — or type the hours directly.</p>
+        <p class="hint">Enter Start and End and the app splits the day into normal hours (inside <span id="win-hint">09:30–17:30</span>, covered by the daily rate) and overtime, priced by weekday / Saturday / Sunday-or-holiday. €50 is added once per service ref. Rates are set in the Data tab. For a full standard day with unknown times, leave both times at 00:00.</p>
       </form>
     </div>
     <div id="hours-list"></div>
@@ -321,6 +357,14 @@ nav{
       </div>
     </div>
     <div class="tiles" id="tiles"></div>
+    <div class="form-actions" style="margin-top:12px">
+      <button class="btn primary" id="export-xlsx" style="flex:1">Export Excel (.xlsx)</button>
+    </div>
+    <p class="hint" id="xlsx-note">Downloads the full workbook — Service Engineer Details, Data Entry, Summary and Pivot — matching your spreadsheet.</p>
+    <h2>Invoice total by vessel</h2>
+    <div class="card" id="by-vessel"></div>
+    <h2>Paid vs unpaid</h2>
+    <div class="card" id="paid-unpaid"></div>
     <h2>Fuel money account</h2>
     <div class="card">
       <div class="acct-k">Still to charge</div>
@@ -351,8 +395,6 @@ nav{
       </form>
       <ul class="routes" id="pay-list"></ul>
     </div>
-    <h2>Hours by project</h2>
-    <div class="card" id="hours-by-project"></div>
     <h2>Kilometres by project</h2>
     <div class="card" id="km-by-project"></div>
     <h2>Frequent routes</h2>
@@ -380,12 +422,55 @@ nav{
       </div>
       <p class="hint">The microphone buttons next to text fields type what you say, in this language.</p>
     </div>
+    <h2>Invoicing rates</h2>
+    <div class="card">
+      <div class="grid">
+        <label class="full">Service engineer name
+          <input type="text" id="s-engineer" placeholder="e.g. Lefteris Christianos" maxlength="80" autocomplete="off">
+        </label>
+        <label>Overtime A — weekday (€/h)
+          <input type="number" id="s-otA" min="0" step="0.5">
+        </label>
+        <label>Overtime B — Saturday (€/h)
+          <input type="number" id="s-otB" min="0" step="0.5">
+        </label>
+        <label>Overtime C — Sun/holiday (€/h)
+          <input type="number" id="s-otC" min="0" step="0.5">
+        </label>
+        <label>Project fee per ref (€)
+          <input type="number" id="s-fee" min="0" step="1">
+        </label>
+        <label>Daily rate — Greece (€)
+          <input type="number" id="s-dg" min="0" step="1">
+        </label>
+        <label>Daily rate — Abroad (€)
+          <input type="number" id="s-da" min="0" step="1">
+        </label>
+        <label>Normal hours start
+          <input type="time" id="s-ns">
+        </label>
+        <label>Normal hours end
+          <input type="time" id="s-ne">
+        </label>
+      </div>
+      <p class="hint">These drive the automatic normal/overtime split and the € totals. Preloaded with your spreadsheet's values.</p>
+    </div>
+    <h2>Public holidays</h2>
+    <div class="card">
+      <div class="vrow">
+        <input type="date" id="hol-date" aria-label="Holiday date">
+        <button type="button" class="btn" id="hol-add">Add</button>
+      </div>
+      <p class="hint" style="margin-top:8px">Days here are treated like Sunday (all hours overtime at the Sunday rate). Greek holidays for 2025–2026 are preloaded.</p>
+      <ul class="routes" id="hol-list"></ul>
+    </div>
     <h2>Export</h2>
     <div class="card stack">
-      <button class="btn" id="export-hours">Download hours (CSV)</button>
+      <button class="btn primary" id="export-xlsx2">Download Excel workbook (.xlsx)</button>
+      <button class="btn" id="export-hours">Download service days (CSV)</button>
       <button class="btn" id="export-trips">Download trips (CSV)</button>
       <button class="btn" id="export-payments">Download charged amounts (CSV)</button>
-      <p class="hint">CSV files open directly in Excel or Google Sheets — handy for invoicing.</p>
+      <p class="hint">The Excel workbook matches your spreadsheet (Service Engineer Details, Data Entry, Summary, Pivot). CSVs open in any spreadsheet app.</p>
     </div>
     <h2>Backup</h2>
     <div class="card stack">
@@ -425,15 +510,36 @@ nav{
 
 <datalist id="projects"></datalist>
 <datalist id="places"></datalist>
+<datalist id="vessels"></datalist>
+<datalist id="refs"></datalist>
 
 <script>
 "use strict";
 const KEY = "worklog-v1";
 
+// Greek public holidays preloaded (2025–2026); editable in the Data tab.
+const DEFAULT_HOLIDAYS = [
+  "2025-01-01","2025-01-06","2025-03-03","2025-03-25","2025-04-18","2025-04-20",
+  "2025-04-21","2025-05-01","2025-06-08","2025-06-09","2025-08-15","2025-10-28",
+  "2025-12-25","2025-12-26",
+  "2026-01-01","2026-01-06","2026-02-23","2026-03-25","2026-04-10","2026-04-12",
+  "2026-04-13","2026-05-01","2026-05-31","2026-06-01","2026-08-15","2026-10-28",
+  "2026-12-25","2026-12-26"
+];
+const DEFAULT_INVOICING = {
+  engineer: "",
+  otA: 44, otB: 54, otC: 58,       // weekday / Saturday / Sunday-or-holiday €/h
+  dailyGreece: 72, dailyAbroad: 90,
+  projectFee: 50,
+  normalStart: "09:30", normalEnd: "17:30"
+};
 function normalize(d){
   if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
   if(typeof d.voiceLang !== "string") d.voiceLang = "el-GR";
   if(!d.geo || typeof d.geo !== "object") d.geo = {};
+  if(!d.inv || typeof d.inv !== "object") d.inv = {};
+  d.inv = Object.assign({}, DEFAULT_INVOICING, d.inv);
+  if(!Array.isArray(d.holidays)) d.holidays = DEFAULT_HOLIDAYS.slice();
   if(!Array.isArray(d.payments)){
     d.payments = [];
     // older versions had a yes/no charged flag per trip — carry its value
@@ -457,7 +563,9 @@ function load(){
     const d = JSON.parse(localStorage.getItem(KEY));
     if(d && Array.isArray(d.hours) && Array.isArray(d.trips)) return normalize(d);
   }catch(e){}
-  return { version:1, rate:0.26, voiceLang:"el-GR", geo:{}, hours:[], trips:[], payments:[] };
+  return { version:1, rate:0.26, voiceLang:"el-GR", geo:{},
+           inv: Object.assign({}, DEFAULT_INVOICING), holidays: DEFAULT_HOLIDAYS.slice(),
+           hours:[], trips:[], payments:[] };
 }
 let db = load();
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -499,6 +607,74 @@ function duration(start, end){
   return Math.round(mins/60*100)/100;
 }
 
+/* ---------- invoicing calculation (mirrors the Service Engineers workbook) ---------- */
+function toMin(t){ if(!t) return null; const [h,m] = t.split(":").map(Number); return h*60 + m; }
+function dayName(iso){
+  return ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][fromISO(iso).getDay()];
+}
+function isHoliday(iso){ return db.holidays.includes(iso); }
+function round2(x){ return Math.round(x * 100) / 100; }
+
+// Given a stored hour entry, return the full invoice breakdown for that day.
+// projectFee is applied only when this entry is the first (by date, then id)
+// among all entries sharing the same service ref.
+function invoiceFor(h){
+  const inv = db.inv;
+  const day = dayName(h.date);
+  const holiday = isHoliday(h.date);
+  const weekend = day === "Saturday" || day === "Sunday";
+  const winS = toMin(inv.normalStart), winE = toMin(inv.normalEnd);
+
+  let total, normal, overtime;
+  const s = toMin(h.start), e = toMin(h.end);
+  if(s != null && e != null){
+    if(s === 0 && e === 0){                 // both midnight = full standard day
+      total = winE > winS ? round2((winE - winS) / 60) : 8;
+      normal = (weekend || holiday) ? 0 : total;
+    }else{
+      let dt = e - s; if(dt <= 0) dt += 1440;   // wrap past midnight -> total
+      total = round2(dt / 60);
+      if(weekend || holiday){
+        normal = 0;
+      }else{
+        const endEff = e > s ? e : e + 1440;    // midnight/next-day end extends the window
+        normal = round2(Math.max(0, Math.min(endEff, winE) - Math.max(s, winS)) / 60);
+      }
+    }
+    overtime = (weekend || holiday) ? total : round2(total - normal);
+  }else{
+    // legacy entry with only a manual hours figure and no times
+    total = h.hours || 0;
+    normal = (weekend || holiday) ? 0 : total;
+    overtime = (weekend || holiday) ? total : 0;
+  }
+
+  let otRate;
+  if(day === "Saturday" && holiday) otRate = inv.otC;
+  else if(day === "Saturday")       otRate = inv.otB;
+  else if(day === "Sunday" || holiday) otRate = inv.otC;
+  else otRate = inv.otA;
+
+  const overtimeEur = round2(overtime * otRate);
+  const dailyEur = h.dailyRate === "GREECE" ? inv.dailyGreece
+                 : h.dailyRate === "ABROAD" ? inv.dailyAbroad : 0;
+
+  let projectFee = 0;
+  if(h.ref){
+    // the fee is charged once per ref, on the earliest day (by date, then id).
+    // comparing against other entries lets a brand-new/preview entry show it too.
+    const earlier = db.hours.some(x => (x.ref || "") === h.ref && x.id !== h.id &&
+      (x.date < h.date || (x.date === h.date && x.id < h.id)));
+    if(!earlier) projectFee = inv.projectFee;
+  }
+
+  return {
+    day, holiday, total, normal, overtime, otRate,
+    overtimeEur, dailyEur, projectFee,
+    dayTotal: round2(overtimeEur + dailyEur + projectFee)
+  };
+}
+
 /* ---------- tabs ---------- */
 document.querySelectorAll(".tab").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -512,11 +688,17 @@ document.querySelectorAll(".tab").forEach(btn => {
 
 /* ---------- shared render helpers ---------- */
 function refreshDatalists(){
-  const projects = new Set(), places = new Set();
-  db.hours.forEach(h => h.project && projects.add(h.project));
+  const projects = new Set(), places = new Set(), vessels = new Set(), refs = new Set();
+  db.hours.forEach(h => {
+    h.project && projects.add(h.project);
+    h.vessel && vessels.add(h.vessel);
+    h.ref && refs.add(h.ref);
+  });
   db.trips.forEach(t => { t.project && projects.add(t.project); places.add(t.from); places.add(t.to); });
   $("projects").innerHTML = [...projects].sort().map(p => `<option value="${esc(p)}">`).join("");
   $("places").innerHTML   = [...places].sort().map(p => `<option value="${esc(p)}">`).join("");
+  $("vessels").innerHTML  = [...vessels].sort().map(p => `<option value="${esc(p)}">`).join("");
+  $("refs").innerHTML     = [...refs].sort().map(p => `<option value="${esc(p)}">`).join("");
 }
 function refreshHeader(){
   const t = todayISO();
@@ -533,33 +715,63 @@ function groupByDate(items){
   return map;
 }
 
-/* ---------- hours ---------- */
+/* ---------- service days (hours + invoicing) ---------- */
 let editingHour = null;
 
+// A temporary entry from the current form inputs, for the live preview.
+function formEntry(){
+  return {
+    id: editingHour || "__preview__",
+    date: $("h-date").value,
+    vessel: $("h-vessel").value.trim(),
+    ref: $("h-ref").value.trim(),
+    invoiceNumber: $("h-invoice").value.trim() || null,
+    status: $("h-status").value,
+    dailyRate: $("h-dr").value,
+    start: $("h-start").value || null,
+    end: $("h-end").value || null,
+    hours: parseFloat($("h-hours").value) || 0,
+    note: $("h-note").value.trim() || null
+  };
+}
 function autoHours(){
   const s = $("h-start").value, e = $("h-end").value;
   if(s && e) $("h-hours").value = duration(s, e);
+  updatePreview();
 }
+function updatePreview(){
+  const box = $("h-preview");
+  if(!$("h-date").value){ box.hidden = true; return; }
+  const e = formEntry();
+  if((e.start == null || e.end == null) && !(e.hours > 0)){ box.hidden = true; return; }
+  const c = invoiceFor(e);
+  box.hidden = false;
+  box.innerHTML =
+    `<div class="cp-row"><span>${c.day}${c.holiday ? " · holiday" : ""} · total worked</span><span>${fmtH(c.total)}</span></div>` +
+    `<div class="cp-row"><span>Normal (covered by daily rate)</span><span>${fmtH(c.normal)}</span></div>` +
+    `<div class="cp-row"><span>Overtime ${fmtH(c.overtime)} × ${fmtEur(c.otRate)}</span><span>${fmtEur(c.overtimeEur)}</span></div>` +
+    `<div class="cp-row"><span>Daily rate</span><span>${fmtEur(c.dailyEur)}</span></div>` +
+    (c.projectFee ? `<div class="cp-row"><span>Project fee (first day of ${esc(e.ref)})</span><span>${fmtEur(c.projectFee)}</span></div>` : "") +
+    `<div class="cp-row cp-total"><span>Day total</span><span class="cp-v">${fmtEur(c.dayTotal)}</span></div>`;
+}
+["h-date","h-vessel","h-ref","h-dr","h-status","h-hours","h-invoice"].forEach(id =>
+  $(id).addEventListener("input", updatePreview));
 $("h-start").addEventListener("change", autoHours);
 $("h-end").addEventListener("change", autoHours);
 
 $("hours-form").addEventListener("submit", ev => {
   ev.preventDefault();
-  const entry = {
-    id: editingHour || uid(),
-    date: $("h-date").value,
-    project: $("h-project").value.trim(),
-    start: $("h-start").value || null,
-    end: $("h-end").value || null,
-    hours: parseFloat($("h-hours").value),
-    note: $("h-note").value.trim() || null
-  };
-  if(!entry.date || !entry.project || !(entry.hours > 0)) return;
+  const e = formEntry();
+  e.id = editingHour || uid();
+  // total hours: from times if present, else the manual figure
+  e.hours = (e.start && e.end) ? invoiceFor(e).total : (parseFloat($("h-hours").value) || 0);
+  if(!e.date) return;
+  if(!e.vessel && !e.ref && !(e.hours > 0)){ alert("Add a vessel/job or times/hours first."); return; }
   if(editingHour){
     const i = db.hours.findIndex(h => h.id === editingHour);
-    if(i >= 0) db.hours[i] = entry;
+    if(i >= 0) db.hours[i] = e;
   }else{
-    db.hours.push(entry);
+    db.hours.push(e);
   }
   save(); resetHourForm(); renderAll();
 });
@@ -568,8 +780,9 @@ function resetHourForm(){
   editingHour = null;
   $("hours-form").reset();
   $("h-date").value = todayISO();
-  $("h-submit").textContent = "Add hours";
+  $("h-submit").textContent = "Add day";
   $("h-cancel").hidden = true;
+  $("h-preview").hidden = true;
 }
 $("h-cancel").addEventListener("click", resetHourForm);
 
@@ -577,18 +790,26 @@ function editHour(id){
   const h = db.hours.find(x => x.id === id);
   if(!h) return;
   editingHour = id;
-  $("h-date").value = h.date; $("h-project").value = h.project;
+  $("h-date").value = h.date;
+  $("h-vessel").value = h.vessel || h.project || "";
+  $("h-ref").value = h.ref || "";
+  $("h-invoice").value = h.invoiceNumber || "";
+  $("h-status").value = h.status || "UNPAID";
+  $("h-dr").value = h.dailyRate || "NONE";
   $("h-start").value = h.start || ""; $("h-end").value = h.end || "";
-  $("h-hours").value = h.hours; $("h-note").value = h.note || "";
+  $("h-hours").value = h.hours || "";
+  $("h-note").value = h.note || "";
   $("h-submit").textContent = "Save changes";
   $("h-cancel").hidden = false;
   $("tab-hours").click();
+  updatePreview();
   window.scrollTo({top:0});
 }
 function delHour(id){
   const h = db.hours.find(x => x.id === id);
   if(!h) return;
-  if(!confirm(`Delete ${fmtH(h.hours)} on “${h.project}” (${fmtDate(h.date)})?`)) return;
+  const label = h.vessel || h.project || h.ref || fmtH(h.hours || 0);
+  if(!confirm(`Delete “${label}” (${fmtDate(h.date)})?`)) return;
   db.hours = db.hours.filter(x => x.id !== id);
   if(editingHour === id) resetHourForm();
   save(); renderAll();
@@ -597,18 +818,29 @@ function delHour(id){
 function renderHours(){
   const box = $("hours-list");
   if(db.hours.length === 0){
-    box.innerHTML = `<div class="empty">No hours logged yet.<br>Add your first entry above — the project name will be remembered for next time.</div>`;
+    box.innerHTML = `<div class="empty">No service days logged yet.<br>Add your first day above — vessel names and refs are remembered, and the €/overtime split is worked out for you.</div>`;
     return;
   }
   let html = "";
   for(const [date, items] of groupByDate(db.hours)){
-    const total = items.reduce((a,h) => a + h.hours, 0);
-    html += `<div class="day-group"><div class="day-head"><span>${esc(fmtDate(date))}</span><span class="day-total">${fmtH(total)}</span></div>`;
+    const dayEur = items.reduce((a,h) => a + invoiceFor(h).dayTotal, 0);
+    html += `<div class="day-group"><div class="day-head"><span>${esc(fmtDate(date))}</span><span class="day-total">${fmtEur(dayEur)}</span></div>`;
     for(const h of items){
-      const times = h.start && h.end ? `${h.start}–${h.end}` : "";
+      const c = invoiceFor(h);
+      const title = h.vessel || h.project || h.ref || "(no vessel)";
+      const times = h.start && h.end ? `${h.start}–${h.end}` : (h.hours ? fmtH(h.hours) : "");
+      const drLabel = h.dailyRate === "GREECE" ? "Greece" : h.dailyRate === "ABROAD" ? "Abroad" : null;
+      const tags = [
+        `<span class="tag ${h.status === "PAID" ? "paid" : "unpaid"}">${h.status === "PAID" ? "Paid" : "Unpaid"}</span>`,
+        h.ref ? `<span class="tag">${esc(h.ref)}</span>` : "",
+        drLabel ? `<span class="tag">${drLabel} €${c.dailyEur}</span>` : "",
+        c.overtime ? `<span class="tag">OT ${fmtH(c.overtime)} @ €${c.otRate}</span>` : "",
+        c.projectFee ? `<span class="tag">+€${c.projectFee} ref</span>` : ""
+      ].filter(Boolean).join("");
       html += `<div class="entry h"><div class="stripe"></div><div class="body">
-        <div class="top"><span class="title">${esc(h.project)}</span><span class="amount">${fmtH(h.hours)}</span></div>
-        ${times ? `<div class="sub">${esc(times)}</div>` : ""}
+        <div class="top"><span class="title">${esc(title)}</span><span class="amount">${fmtEur(c.dayTotal)}</span></div>
+        ${times ? `<div class="sub">${esc(times)}${c.total ? " · " + fmtH(c.total) : ""}${h.invoiceNumber ? " · " + esc(h.invoiceNumber) : ""}</div>` : ""}
+        <div class="tags">${tags}</div>
         ${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}
       </div>
       <div class="ops">
@@ -735,6 +967,10 @@ document.addEventListener("click", ev => {
     db.payments = db.payments.filter(x => x.id !== b.dataset.delPay);
     save(); renderAll();
   }
+  else if(b.dataset.delHol){
+    db.holidays = db.holidays.filter(d => d !== b.dataset.delHol);
+    save(); renderAll();
+  }
 });
 
 /* ---------- report ---------- */
@@ -782,16 +1018,37 @@ function renderReport(){
   const trips = db.trips.filter(t => t.date >= from && t.date <= to);
 
   const payments = db.payments.filter(p => p.date >= from && p.date <= to);
-  const totH = hours.reduce((a,h) => a + h.hours, 0);
+  const totH = hours.reduce((a,h) => a + (h.hours || 0), 0);
   const totK = trips.reduce((a,t) => a + t.km, 0);
   const days = new Set([...hours.map(h => h.date), ...trips.map(t => t.date)]).size;
   const recvPeriod = payments.reduce((a,p) => a + p.amount, 0);
 
+  // invoice totals for the period
+  const calcs = hours.map(h => ({ h, c: invoiceFor(h) }));
+  const invTotal = round2(calcs.reduce((a,x) => a + x.c.dayTotal, 0));
+  const otTotal = round2(calcs.reduce((a,x) => a + x.c.overtimeEur, 0));
+  const otHours = round2(calcs.reduce((a,x) => a + x.c.overtime, 0));
+
   $("tiles").innerHTML = `
-    <div class="tile"><div class="k">Hours worked</div><div class="v">${totH ? fmtH(totH) : "0 h"}</div><div class="s">${hours.length} entr${hours.length === 1 ? "y" : "ies"} · ${days} day${days === 1 ? "" : "s"}</div></div>
-    <div class="tile"><div class="k">Distance driven</div><div class="v">${fmtKm(totK)}</div><div class="s">${trips.length} trip${trips.length === 1 ? "" : "s"}</div></div>
-    <div class="tile"><div class="k">Fuel money earned</div><div class="v">${fmtEur(totK*db.rate)}</div><div class="s">at ${fmtEur(db.rate)}/km</div></div>
-    <div class="tile"><div class="k">Charged in period</div><div class="v">${fmtEur(recvPeriod)}</div><div class="s">${payments.length} amount${payments.length === 1 ? "" : "s"} recorded</div></div>`;
+    <div class="tile"><div class="k">Invoice total</div><div class="v">${fmtEur(invTotal)}</div><div class="s">${hours.length} day${hours.length === 1 ? "" : "s"} · ${days} active</div></div>
+    <div class="tile"><div class="k">Hours worked</div><div class="v">${totH ? fmtH(totH) : "0 h"}</div><div class="s">${fmtH(otHours)} overtime</div></div>
+    <div class="tile"><div class="k">Overtime pay</div><div class="v">${fmtEur(otTotal)}</div><div class="s">of the invoice total</div></div>
+    <div class="tile"><div class="k">Distance driven</div><div class="v">${fmtKm(totK)}</div><div class="s">${trips.length} trip${trips.length === 1 ? "" : "s"}</div></div>`;
+
+  // invoice total by vessel
+  const byVessel = sumBy(calcs, x => x.h.vessel || x.h.project || x.h.ref || "(no vessel)", x => x.c.dayTotal);
+  $("by-vessel").innerHTML = barList(byVessel, "h", fmtEur);
+
+  // paid vs unpaid
+  let paid = 0, unpaid = 0;
+  calcs.forEach(x => { if(x.h.status === "PAID") paid += x.c.dayTotal; else unpaid += x.c.dayTotal; });
+  paid = round2(paid); unpaid = round2(unpaid);
+  $("paid-unpaid").innerHTML = (paid === 0 && unpaid === 0)
+    ? `<p class="hint" style="margin:0">Nothing in this period.</p>`
+    : `<div class="bar-row"><div class="bar-head"><span class="bl">Unpaid</span><span class="bv">${fmtEur(unpaid)}</span></div>
+         <div class="bar-track"><div class="bar-fill t" style="width:${Math.max(2, Math.round(unpaid/(paid+unpaid||1)*100))}%"></div></div></div>
+       <div class="bar-row"><div class="bar-head"><span class="bl">Paid</span><span class="bv">${fmtEur(paid)}</span></div>
+         <div class="bar-track"><div class="bar-fill h" style="width:${Math.max(2, Math.round(paid/(paid+unpaid||1)*100))}%"></div></div></div>`;
 
   // the account balance is all-time on purpose — partial charges cross months
   const earnedAll = db.trips.reduce((a,t) => a + t.km, 0) * db.rate;
@@ -830,7 +1087,6 @@ function renderReport(){
       <span class="rv">${fmtEur(p.amount)}<button class="iconbtn del del-pay" data-del-pay="${p.id}" aria-label="Delete amount" title="Delete">✕</button></span></li>`)
     .join("");
 
-  $("hours-by-project").innerHTML = barList(sumBy(hours, h => h.project, h => h.hours), "h", fmtH);
   $("km-by-project").innerHTML   = barList(sumBy(trips, t => t.project || "No project", t => t.km), "t", fmtKm);
 
   const routes = sumBy(trips, t => t.from + (t.roundTrip ? " ⇄ " : " → ") + t.to, () => 1);
@@ -912,9 +1168,15 @@ function csvCell(v){
   return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 $("export-hours").addEventListener("click", () => {
-  const rows = [["date","project","start","end","hours","note"]]
-    .concat([...db.hours].sort((a,b) => a.date.localeCompare(b.date)).map(h => [h.date, h.project, h.start, h.end, h.hours, h.note]));
-  download("worklog-hours.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
+  const head = ["date","day","vessel","ref","invoice","status","daily_rate","start","end",
+    "total_hours","normal_hours","overtime_hours","ot_rate","overtime_eur","daily_eur","project_fee","day_total_eur","note"];
+  const rows = [head].concat([...db.hours].sort((a,b) => a.date.localeCompare(b.date)).map(h => {
+    const c = invoiceFor(h);
+    return [h.date, c.day, h.vessel || h.project, h.ref, h.invoiceNumber, h.status || "UNPAID",
+      h.dailyRate || "NONE", h.start, h.end, c.total, c.normal, c.overtime, c.otRate,
+      c.overtimeEur, c.dailyEur, c.projectFee, c.dayTotal, h.note];
+  }));
+  download("worklog-service-days.csv", rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv");
 });
 $("export-trips").addEventListener("click", () => {
   const rows = [["date","from","to","round_trip","km","eur_at_current_rate","project","note"]]
@@ -951,15 +1213,67 @@ $("restore").addEventListener("change", ev => {
 $("wipe").addEventListener("click", () => {
   if(!confirm("Delete ALL hours and trips from this device? This cannot be undone.")) return;
   if(!confirm("Really delete everything? Consider downloading a backup first.")) return;
-  db = { version:1, rate: db.rate, voiceLang: db.voiceLang, geo:{}, hours: [], trips: [], payments: [] };
+  db = { version:1, rate: db.rate, voiceLang: db.voiceLang, geo:{},
+         inv: db.inv, holidays: db.holidays, hours: [], trips: [], payments: [] };
   save(); renderAll();
 });
+
+/* ---------- invoicing settings + holidays ---------- */
+function bindInvField(id, key, isNum){
+  $(id).addEventListener("change", () => {
+    const raw = $(id).value;
+    if(isNum){ const v = parseFloat(raw); if(isFinite(v) && v >= 0) db.inv[key] = v; }
+    else db.inv[key] = raw;
+    save(); renderAll();
+  });
+}
+bindInvField("s-engineer","engineer",false);
+bindInvField("s-otA","otA",true);
+bindInvField("s-otB","otB",true);
+bindInvField("s-otC","otC",true);
+bindInvField("s-fee","projectFee",true);
+bindInvField("s-dg","dailyGreece",true);
+bindInvField("s-da","dailyAbroad",true);
+bindInvField("s-ns","normalStart",false);
+bindInvField("s-ne","normalEnd",false);
+
+$("hol-add").addEventListener("click", () => {
+  const d = $("hol-date").value;
+  if(d && !db.holidays.includes(d)){ db.holidays.push(d); db.holidays.sort(); save(); renderAll(); }
+  $("hol-date").value = "";
+});
+function renderHolidays(){
+  const list = $("hol-list");
+  const future = [...db.holidays].sort().reverse();
+  list.innerHTML = future.map(d =>
+    `<li><span class="rn">${esc(fmtDate(d))} — ${esc(dayName(d))}</span>
+     <span class="rv"><button class="iconbtn del del-hol" data-del-hol="${d}" aria-label="Remove holiday" title="Remove">✕</button></span></li>`).join("");
+}
+
+/* ---------- Excel (.xlsx) export — self-contained writer, mirrors the workbook ---------- */
+$("export-xlsx").addEventListener("click", exportXlsx);
+$("export-xlsx2").addEventListener("click", exportXlsx);
+function exportXlsx(){
+  const bytes = buildWorkbook();
+  const b64 = base64FromBytes(bytes);
+  const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if(window.AndroidBridge && window.AndroidBridge.saveFile){
+    window.AndroidBridge.saveFile("Service Engineers.xlsx", type, b64);
+    return;
+  }
+  const blob = new Blob([bytes], {type});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "Service Engineers.xlsx";
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
 
 /* ---------- voice input ---------- */
 $("voice-lang").addEventListener("change", () => { db.voiceLang = $("voice-lang").value; save(); });
 
 const MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>';
-["h-project","h-note","t-from","t-to","t-project","t-note"].forEach(id => {
+["h-vessel","h-ref","h-note","t-from","t-to","t-project","t-note"].forEach(id => {
   const input = $(id);
   const wrap = document.createElement("div");
   wrap.className = "vrow";
@@ -1100,6 +1414,155 @@ $("gps-btn").addEventListener("click", () => {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
 });
 
+/* ================= XLSX writer (no libraries; ZIP + SpreadsheetML) ================= */
+// CRC32
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for(let n = 0; n < 256; n++){
+    let c = n;
+    for(let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes){
+  let c = 0xFFFFFFFF;
+  for(let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function strBytes(s){ return new TextEncoder().encode(s); }
+// Build a ZIP (store, no compression) from [{name, data(Uint8Array)}]
+function zip(files){
+  const enc = [];
+  const central = [];
+  let offset = 0;
+  const u16 = n => [n & 0xFF, (n >>> 8) & 0xFF];
+  const u32 = n => [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF];
+  for(const f of files){
+    const nameB = strBytes(f.name);
+    const crc = crc32(f.data);
+    const local = [].concat(
+      u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0),
+      u32(crc), u32(f.data.length), u32(f.data.length),
+      u16(nameB.length), u16(0));
+    enc.push(new Uint8Array(local), nameB, f.data);
+    central.push({ nameB, crc, size: f.data.length, offset });
+    offset += local.length + nameB.length + f.data.length;
+  }
+  const cdirStart = offset;
+  const cdir = [];
+  for(const c of central){
+    const rec = [].concat(
+      u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0),
+      u32(c.crc), u32(c.size), u32(c.size),
+      u16(c.nameB.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(c.offset));
+    cdir.push(new Uint8Array(rec), c.nameB);
+    offset += rec.length + c.nameB.length;
+  }
+  const end = new Uint8Array([].concat(
+    u32(0x06054b50), u16(0), u16(0), u16(central.length), u16(central.length),
+    u32(offset - cdirStart), u32(cdirStart), u16(0)));
+  const parts = [...enc, ...cdir, end];
+  const totalLen = parts.reduce((a, p) => a + p.length, 0);
+  const out = new Uint8Array(totalLen);
+  let pos = 0;
+  for(const p of parts){ out.set(p, pos); pos += p.length; }
+  return out;
+}
+function base64FromBytes(bytes){
+  let bin = "";
+  const chunk = 0x8000;
+  for(let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+function xesc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c])); }
+// cell: value can be number or string
+function cellXml(ref, v){
+  if(v == null || v === "") return "";
+  if(typeof v === "number" && isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
+  return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+}
+function sheetXml(rows){
+  // rows: array of arrays; numbers stay numeric, strings inline
+  let body = "";
+  rows.forEach((row, r) => {
+    let cells = "";
+    row.forEach((v, c) => {
+      const ref = colLetter(c) + (r + 1);
+      cells += cellXml(ref, v);
+    });
+    body += `<row r="${r + 1}">${cells}</row>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
+}
+function colLetter(i){
+  let s = ""; i += 1;
+  while(i > 0){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+  return s;
+}
+function buildWorkbook(){
+  const inv = db.inv;
+  // Sheet 1: Service Engineer Details
+  const s1 = [
+    [inv.engineer || "", "Working Rates", "", "", "Daily Rate"],
+    [],
+    ["", "OVERTIME B", "OVERTIME C", "OVERTIME A", "Greece", "Abroad"],
+    ["", inv.otB, inv.otC, inv.otA, inv.dailyGreece, inv.dailyAbroad, "Project fee per ref", inv.projectFee],
+    ["", "", "", "", "", "", "Normal hours", inv.normalStart + "–" + inv.normalEnd]
+  ];
+  // Sheet 2: Data Entry
+  const head = ["INVOICE NUMBER","STATUS","Vessel","Ref","Date","Day","Start","End","DAILY RATE",
+    "Total Hours","Normal Hours","Overtime","Rate per hour(€)","Total Overtime (€)","Daily Rate (€)","Project rate (€)","Total Amount of Invoice (€)"];
+  const s2 = [["Engineer:","", inv.engineer || ""], [], head];
+  const drLabel = d => d === "GREECE" ? "DAILY RATE GREECE" : d === "ABROAD" ? "DAILY RATE ABROAD" : "NO DAILY RATE";
+  [...db.hours].sort((a,b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).forEach(h => {
+    const c = invoiceFor(h);
+    s2.push([
+      h.invoiceNumber || "", h.status || "UNPAID", h.vessel || h.project || "", h.ref || "", h.date, c.day,
+      h.start || "", h.end || "", drLabel(h.dailyRate),
+      c.total, c.normal, c.overtime, c.otRate, c.overtimeEur, c.dailyEur, c.projectFee, c.dayTotal
+    ]);
+  });
+  // Sheet 3: Summary (by ref)
+  const byRef = new Map();
+  db.hours.forEach(h => {
+    const key = h.ref || "(no ref)";
+    if(!byRef.has(key)) byRef.set(key, { vessel: h.vessel || h.project || "", total: 0 });
+    byRef.get(key).total += invoiceFor(h).dayTotal;
+  });
+  const s3 = [[inv.engineer || ""], ["Vessel","REF","INVOICE NUMBER","Total Amount"]];
+  [...byRef.entries()].forEach(([ref, v]) => s3.push([v.vessel, ref, "", round2(v.total)]));
+  // Sheet 4: Summary Pivot (by status)
+  let paid = 0, unpaid = 0;
+  db.hours.forEach(h => { const t = invoiceFor(h).dayTotal; if(h.status === "PAID") paid += t; else unpaid += t; });
+  const s4 = [["Status","Sum of Total Amount of Invoice (€)"], ["UNPAID", round2(unpaid)], ["PAID", round2(paid)], ["Grand Total", round2(paid + unpaid)]];
+
+  const sheets = [
+    { name: "Service Engineer Details", xml: sheetXml(s1) },
+    { name: "Data Entry", xml: sheetXml(s2) },
+    { name: "Summary", xml: sheetXml(s3) },
+    { name: "Summary Pivot", xml: sheetXml(s4) }
+  ];
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`;
+  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+  const wbXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xesc(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`;
+  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}</Relationships>`;
+
+  const files = [
+    { name: "[Content_Types].xml", data: strBytes(contentTypes) },
+    { name: "_rels/.rels", data: strBytes(rootRels) },
+    { name: "xl/workbook.xml", data: strBytes(wbXml) },
+    { name: "xl/_rels/workbook.xml.rels", data: strBytes(wbRels) }
+  ];
+  sheets.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i+1}.xml`, data: strBytes(s.xml) }));
+  return zip(files);
+}
+
 /* ---------- boot ---------- */
 function renderAll(){
   refreshHeader();
@@ -1107,8 +1570,14 @@ function renderAll(){
   renderHours();
   renderTrips();
   renderReport();
+  renderHolidays();
   $("rate").value = db.rate;
   $("voice-lang").value = db.voiceLang;
+  $("win-hint").textContent = db.inv.normalStart + "–" + db.inv.normalEnd;
+  $("s-engineer").value = db.inv.engineer || "";
+  $("s-otA").value = db.inv.otA; $("s-otB").value = db.inv.otB; $("s-otC").value = db.inv.otC;
+  $("s-fee").value = db.inv.projectFee; $("s-dg").value = db.inv.dailyGreece; $("s-da").value = db.inv.dailyAbroad;
+  $("s-ns").value = db.inv.normalStart; $("s-ne").value = db.inv.normalEnd;
 }
 $("h-date").value = todayISO();
 $("t-date").value = todayISO();
