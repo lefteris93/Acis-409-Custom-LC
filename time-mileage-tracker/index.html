@@ -365,6 +365,12 @@ nav{
     <div class="card" id="by-vessel"></div>
     <h2>Paid vs unpaid</h2>
     <div class="card" id="paid-unpaid"></div>
+    <h2>Tax &amp; net income</h2>
+    <div class="card">
+      <div class="tiles" id="tax-tiles"></div>
+      <p class="hint" id="tax-note" style="margin-top:10px"></p>
+      <ul class="routes" id="net-by-vessel"></ul>
+    </div>
     <h2>Fuel money account</h2>
     <div class="card">
       <div class="acct-k">Still to charge</div>
@@ -452,8 +458,11 @@ nav{
         <label>Normal hours end
           <input type="time" id="s-ne">
         </label>
+        <label>Income tax (%)
+          <input type="number" id="s-tax" min="0" max="100" step="0.5">
+        </label>
       </div>
-      <p class="hint">These drive the automatic normal/overtime split and the € totals. Preloaded with your spreadsheet's values.</p>
+      <p class="hint">These drive the automatic normal/overtime split and the € totals. Preloaded with your spreadsheet's values. The income-tax % splits every invoice total into the state's share and your net income (shown in the Report).</p>
     </div>
     <h2>Public holidays</h2>
     <div class="card">
@@ -531,7 +540,8 @@ const DEFAULT_INVOICING = {
   otA: 44, otB: 54, otC: 58,       // weekday / Saturday / Sunday-or-holiday €/h
   dailyGreece: 72, dailyAbroad: 90,
   projectFee: 50,
-  normalStart: "09:30", normalEnd: "17:30"
+  normalStart: "09:30", normalEnd: "17:30",
+  taxPct: 0                          // income tax % applied to invoice totals
 };
 function normalize(d){
   if(typeof d.rate !== "number" || !isFinite(d.rate)) d.rate = 0.26;
@@ -1039,6 +1049,25 @@ function renderReport(){
   const byVessel = sumBy(calcs, x => x.h.vessel || x.h.project || x.h.ref || "(no vessel)", x => x.c.dayTotal);
   $("by-vessel").innerHTML = barList(byVessel, "h", fmtEur);
 
+  // tax & net income
+  const taxPct = db.inv.taxPct || 0;
+  const taxAmount = round2(invTotal * taxPct / 100);
+  const netIncome = round2(invTotal - taxAmount);
+  $("tax-tiles").innerHTML = `
+    <div class="tile"><div class="k">Gross (invoiced)</div><div class="v">${fmtEur(invTotal)}</div><div class="s">before tax</div></div>
+    <div class="tile"><div class="k">Income tax (${taxPct}%)</div><div class="v">${fmtEur(taxAmount)}</div><div class="s">the state's share</div></div>
+    <div class="tile"><div class="k">Net income</div><div class="v">${fmtEur(netIncome)}</div><div class="s">yours to keep</div></div>
+    <div class="tile"><div class="k">Effective take-home</div><div class="v">${invTotal > 0 ? Math.round(netIncome/invTotal*100) : 100}%</div><div class="s">of gross</div></div>`;
+  $("tax-note").textContent = taxPct > 0
+    ? `Every invoice total is split ${taxPct}% to tax, the rest is yours. Change the rate in the Data tab.`
+    : `Set your income tax % in the Data tab to see the tax/net split. Right now net = gross.`;
+  // net per vessel
+  const netRows = byVessel.map(([name, gross]) => {
+    const net = round2(gross * (1 - taxPct / 100));
+    return `<li><span class="rn">${esc(name)}</span><span class="rv">${fmtEur(net)} net · ${fmtEur(round2(gross - net))} tax</span></li>`;
+  });
+  $("net-by-vessel").innerHTML = netRows.length ? netRows.join("") : `<li><span class="rn">Nothing in this period.</span><span class="rv"></span></li>`;
+
   // paid vs unpaid
   let paid = 0, unpaid = 0;
   calcs.forEach(x => { if(x.h.status === "PAID") paid += x.c.dayTotal; else unpaid += x.c.dayTotal; });
@@ -1236,6 +1265,7 @@ bindInvField("s-dg","dailyGreece",true);
 bindInvField("s-da","dailyAbroad",true);
 bindInvField("s-ns","normalStart",false);
 bindInvField("s-ne","normalEnd",false);
+bindInvField("s-tax","taxPct",true);
 
 $("hol-add").addEventListener("click", () => {
   const d = $("hol-date").value;
@@ -1531,12 +1561,18 @@ function buildWorkbook(){
     if(!byRef.has(key)) byRef.set(key, { vessel: h.vessel || h.project || "", total: 0 });
     byRef.get(key).total += invoiceFor(h).dayTotal;
   });
-  const s3 = [[inv.engineer || ""], ["Vessel","REF","INVOICE NUMBER","Total Amount"]];
-  [...byRef.entries()].forEach(([ref, v]) => s3.push([v.vessel, ref, "", round2(v.total)]));
-  // Sheet 4: Summary Pivot (by status)
+  const taxPct = inv.taxPct || 0;
+  const s3 = [[inv.engineer || ""], ["Vessel","REF","INVOICE NUMBER","Total Amount","Tax (" + taxPct + "%)","Net"]];
+  [...byRef.entries()].forEach(([ref, v]) => {
+    const gross = round2(v.total), tax = round2(gross * taxPct / 100);
+    s3.push([v.vessel, ref, "", gross, tax, round2(gross - tax)]);
+  });
+  // Sheet 4: Summary Pivot (by status + tax/net)
   let paid = 0, unpaid = 0;
   db.hours.forEach(h => { const t = invoiceFor(h).dayTotal; if(h.status === "PAID") paid += t; else unpaid += t; });
-  const s4 = [["Status","Sum of Total Amount of Invoice (€)"], ["UNPAID", round2(unpaid)], ["PAID", round2(paid)], ["Grand Total", round2(paid + unpaid)]];
+  const grand = round2(paid + unpaid), taxTot = round2(grand * taxPct / 100);
+  const s4 = [["Status","Sum of Total Amount of Invoice (€)"], ["UNPAID", round2(unpaid)], ["PAID", round2(paid)],
+    ["Grand Total (gross)", grand], ["Income tax (" + taxPct + "%)", taxTot], ["Net income", round2(grand - taxTot)]];
 
   const sheets = [
     { name: "Service Engineer Details", xml: sheetXml(s1) },
@@ -1578,6 +1614,7 @@ function renderAll(){
   $("s-otA").value = db.inv.otA; $("s-otB").value = db.inv.otB; $("s-otC").value = db.inv.otC;
   $("s-fee").value = db.inv.projectFee; $("s-dg").value = db.inv.dailyGreece; $("s-da").value = db.inv.dailyAbroad;
   $("s-ns").value = db.inv.normalStart; $("s-ne").value = db.inv.normalEnd;
+  $("s-tax").value = db.inv.taxPct;
 }
 $("h-date").value = todayISO();
 $("t-date").value = todayISO();
