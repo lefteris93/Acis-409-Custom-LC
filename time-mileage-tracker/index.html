@@ -535,11 +535,13 @@ const DEFAULT_HOLIDAYS = [
   "2026-04-13","2026-05-01","2026-05-31","2026-06-01","2026-08-15","2026-10-28",
   "2026-12-25","2026-12-26"
 ];
+// Rates start blank so the app is safe to share — each person enters their own
+// pricing in the Data tab. (Existing installs keep their saved rates.)
 const DEFAULT_INVOICING = {
   engineer: "",
-  otA: 44, otB: 54, otC: 58,       // weekday / Saturday / Sunday-or-holiday €/h
-  dailyGreece: 72, dailyAbroad: 90,
-  projectFee: 50,
+  otA: 0, otB: 0, otC: 0,          // weekday / Saturday / Sunday-or-holiday €/h
+  dailyGreece: 0, dailyAbroad: 0,
+  projectFee: 0,
   normalStart: "09:30", normalEnd: "17:30",
   taxPct: 0                          // income tax % applied to invoice totals
 };
