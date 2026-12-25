@@ -1,0 +1,14 @@
+{
+  "name": "Worklog — Hours & Mileage",
+  "short_name": "Worklog",
+  "description": "Track work hours per project and car trips for reimbursement.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#F6F7F5",
+  "theme_color": "#118A6C",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
